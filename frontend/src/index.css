@@ -1,0 +1,56 @@
+@import './theme/theme-default.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html { -webkit-font-smoothing: antialiased; }
+  body { @apply bg-canvas text-navy-900 font-sans transition-colors duration-300; }
+  h1, h2, h3, h4 { @apply font-display tracking-tight; }
+  ::selection { @apply bg-brand-200 text-navy-900; }
+}
+
+@layer components {
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-2 disabled:opacity-60 disabled:cursor-not-allowed active:scale-[.98]; }
+  .btn-sm { @apply px-3 py-1.5 text-xs rounded-lg; }
+  .btn-primary { @apply btn bg-gradient-to-r from-brand-600 to-brand-700 text-on-brand shadow-sm hover:shadow-lift hover:from-brand-700 hover:to-brand-800; }
+  .btn-secondary { @apply btn bg-surface text-navy-800 border border-navy-100 hover:border-brand-300 hover:text-brand-700 shadow-sm; }
+  .btn-ghost { @apply btn text-navy-600 hover:bg-lavender-100 hover:text-brand-700; }
+  .btn-danger { @apply btn bg-rose-600 text-white hover:bg-rose-700; }
+  .btn-success { @apply btn bg-emerald-600 text-white hover:bg-emerald-700; }
+  .card { @apply bg-surface rounded-2xl border border-navy-100/70 shadow-soft; }
+  .card-hover { @apply card transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lift hover:border-brand-200; }
+  .input { @apply w-full rounded-xl border border-navy-100 bg-surface px-3.5 py-2.5 text-sm text-navy-900 placeholder:text-navy-300 transition focus:border-brand-400 focus:outline-none focus:ring-4 focus:ring-brand-100 disabled:bg-navy-50; }
+  .input-error { @apply border-rose-300 focus:border-rose-400 focus:ring-rose-100; }
+  .label { @apply mb-1.5 block text-sm font-medium text-navy-700; }
+  .field-error { @apply mt-1 text-xs text-rose-600; }
+  .chip { @apply inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium; }
+  .chip-teach { @apply chip bg-brand-50 text-brand-700 ring-1 ring-inset ring-brand-100; }
+  .chip-learn { @apply chip bg-sky-50 text-sky-700 ring-1 ring-inset ring-sky-100; }
+  .chip-muted { @apply chip bg-navy-50 text-navy-600; }
+  .page-title { @apply text-2xl font-bold text-navy-900 sm:text-[1.7rem]; }
+  .page-subtitle { @apply mt-1 text-sm text-navy-500; }
+  .section-title { @apply text-base font-semibold text-navy-900; }
+  .skeleton { @apply animate-pulse rounded-lg bg-navy-100/70; }
+  .tab { @apply relative whitespace-nowrap rounded-lg px-3.5 py-2 text-sm font-medium text-navy-500 transition hover:text-navy-900; }
+  .tab-active { @apply bg-surface text-brand-700 shadow-sm; }
+  .table-th { @apply px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-navy-400; }
+  .table-td { @apply px-4 py-3 text-sm text-navy-700; }
+}
+
+@layer utilities {
+  .bg-hero { background: radial-gradient(1200px 600px at 10% -10%, rgb(var(--hero-a)) 0%, transparent 60%), radial-gradient(900px 500px at 100% 0%, rgb(var(--hero-b)) 0%, transparent 55%), rgb(var(--c-bg)); }
+  .text-gradient { @apply bg-gradient-to-r from-brand-600 via-brand-500 to-accent-500 bg-clip-text text-transparent; }
+  .scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
+  .scrollbar-thin::-webkit-scrollbar-thumb { background: rgb(var(--scrollbar)); border-radius: 999px; }
+}
+
+/* Respect reduced-motion for CSS animations too (Framer Motion handles its own via MotionConfig). */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}
+
+/* Dark mode: gradient headings use the light text inks so they stay readable on dark backgrounds. */
+.dark .text-gradient { background-image: linear-gradient(to right, rgb(var(--t-brand-600)), rgb(var(--t-accent-600)), rgb(var(--t-secondary-600))); }
+.dark .card, .dark .card-hover { border-color: rgb(var(--c-navy-200) / .7); }

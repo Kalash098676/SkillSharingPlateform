@@ -1,0 +1,31 @@
+import { Router } from 'express';
+import authRoutes from './authRoutes.js';
+import userRoutes from './userRoutes.js';
+import skillRoutes from './skillRoutes.js';
+import matchRoutes from './matchRoutes.js';
+import exchangeRoutes from './exchangeRoutes.js';
+import chatRoutes from './chatRoutes.js';
+import sessionRoutes from './sessionRoutes.js';
+import notificationRoutes from './notificationRoutes.js';
+import reviewRoutes from './reviewRoutes.js';
+import gamificationRoutes from './gamificationRoutes.js';
+import reportRoutes from './reportRoutes.js';
+import publicRoutes from './publicRoutes.js';
+import adminRoutes from './adminRoutes.js';
+
+const router = Router();
+router.get('/health', (_req, res) => res.json({ success: true, status: 'ok', time: new Date().toISOString() }));
+router.use('/auth', authRoutes);
+router.use('/users', userRoutes);
+router.use('/skills', skillRoutes);
+router.use('/matches', matchRoutes);
+router.use('/exchanges', exchangeRoutes);
+router.use('/conversations', chatRoutes);
+router.use('/sessions', sessionRoutes);
+router.use('/notifications', notificationRoutes);
+router.use('/reviews', reviewRoutes);
+router.use('/', gamificationRoutes); // /leaderboard, /badges
+router.use('/reports', reportRoutes);
+router.use('/public', publicRoutes);
+router.use('/admin', adminRoutes);
+export default router;
