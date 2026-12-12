@@ -394,7 +394,10 @@ export const getSettings = asyncHandler(async (_req, res) => {
 
 export const updateSettings = asyncHandler(async (req, res) => {
   const settings = await Setting.get();
-  Object.assign(settings, pick(req.body, ['allowRegistrations', 'announcement', 'reminderLeadMinutes', 'maxPendingRequests', 'matchExpiryDays', 'matchMinScore', 'matchAlgorithm', 'autoScheduleFirstSession']));
+  Object.assign(settings, pick(req.body, [
+    'allowRegistrations', 'announcement', 'reminderLeadMinutes', 'maxPendingRequests', 'matchExpiryDays', 'matchMinScore', 'matchAlgorithm', 'autoScheduleFirstSession',
+    'autoScheduleLeadHours', 'autoScheduleSearchDays', 'autoScheduleDurationMinutes', 'autoConfirmManualSessions',
+  ]));
   if (req.body.theme) {
     const theme = pick(req.body.theme, ['primary', 'secondary', 'accent', 'background', 'card', 'darkBackground', 'darkCard']);
     for (const [k, v] of Object.entries(theme)) settings.set(`theme.${k}`, String(v).toUpperCase());

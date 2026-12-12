@@ -4,21 +4,33 @@
  * As soon as two members are matched (match confirmed, or exchange request accepted), the first study
  * session is booked straight into "scheduled" (Confirmed): both members already agreed to the match.
  * The time is the earliest 30-minute slot that is
- *   - at least 24 hours away,
+ *   - at least autoScheduleLeadHours away (admin setting, default 24h),
  *   - inside BOTH members' weekly availability (weekday/weekend × mornings/afternoons/evenings),
  *     evaluated in each member's own timezone, for the whole session length, and
  *   - free of their other proposed/scheduled sessions,
- * searching up to 14 days ahead. Members without availability set are treated as flexible.
+ * searching up to autoScheduleSearchDays ahead (default 14), for autoScheduleDurationMinutes (default 60).
+ * Members without availability set are treated as flexible.
  * Either member can reschedule or cancel; the meeting room opens when the session is started.
  */
 import { Session, Setting, User, Skill, ExchangeRequest } from '../models/index.js';
 import { notify } from './notificationService.js';
-import { emitToUser } from './socketState.js';
 import config from '../config/env.js';
+import { withLocks } from '../utils/keyedLock.js';
 
+// Fallbacks when the settings document predates these options (or holds an invalid value).
 export const AUTO_SESSION_MINUTES = 60;
 const LEAD_MS = 24 * 3600000;
 const SEARCH_DAYS = 14;
+
+/** The admin's auto-scheduling options, with the constants above as fallbacks. */
+export function autoScheduleOptions(settings) {
+  const num = (v, min, max, fallback) => (Number.isFinite(v) && v >= min && v <= max ? v : fallback);
+  return {
+    leadMs: num(settings?.autoScheduleLeadHours, 1, 168, LEAD_MS / 3600000) * 3600000,
+    searchDays: num(settings?.autoScheduleSearchDays, 1, 30, SEARCH_DAYS),
+    durationMin: num(settings?.autoScheduleDurationMinutes, 15, 240, AUTO_SESSION_MINUTES),
+  };
+}
 const STEP_MS = 30 * 60000;
 
 // Local-time windows behind each availability option: [startMinute, endMinute) of the day.
@@ -35,7 +47,7 @@ function partsIn(date, timeZone) {
   return { weekend: p.weekday === 'Sat' || p.weekday === 'Sun', minutes: Number(p.hour) * 60 + Number(p.minute) };
 }
 
-const safeTz = (tz) => {
+export const safeTz = (tz) => {
   const fallback = config.defaultTimezone || 'UTC';
   try {
     const zone = tz || fallback;
@@ -64,14 +76,14 @@ function slotFor(start, durationMin, member) {
  * Earliest common slot for two members. Returns { start, slot } or null.
  * `busy` is a list of [startMs, endMs) the members are already booked for.
  */
-export function findCommonSlot(memberA, memberB, { from = new Date(Date.now() + LEAD_MS), durationMin = AUTO_SESSION_MINUTES, busy = [] } = {}) {
+export function findCommonSlot(memberA, memberB, { from = new Date(Date.now() + LEAD_MS), durationMin = AUTO_SESSION_MINUTES, searchDays = SEARCH_DAYS, busy = [] } = {}) {
   // A member whose timezone isn't known yet (never logged in since the feature shipped) is assumed to
   // share the partner's timezone; DEFAULT_TIMEZONE (else UTC) if neither is known.
   const prep = (m, partner) => ({ tz: safeTz(m.timezone || partner.timezone), slots: new Set(m.availability?.length ? m.availability : ALL_SLOTS) });
   const a = prep(memberA, memberB);
   const b = prep(memberB, memberA);
   let t = Math.ceil(from.getTime() / STEP_MS) * STEP_MS;
-  const end = t + SEARCH_DAYS * 86400000;
+  const end = t + searchDays * 86400000;
   for (; t < end; t += STEP_MS) {
     const start = new Date(t);
     const slotA = slotFor(start, durationMin, a);
@@ -85,6 +97,26 @@ export function findCommonSlot(memberA, memberB, { from = new Date(Date.now() + 
   return null;
 }
 
+/**
+ * Whether [start, start+duration) lies inside one of the member's SAVED availability windows, in their own
+ * timezone (else `fallbackTz`, e.g. the partner's). A member with no saved availability never qualifies:
+ * callers use this to confirm a session on the member's behalf.
+ */
+export function isWithinAvailability(user, start, durationMin, { fallbackTz } = {}) {
+  if (!user?.availability?.length) return false;
+  return Boolean(slotFor(new Date(start), durationMin, { tz: safeTz(user.timezone || fallbackTz), slots: new Set(user.availability) }));
+}
+
+/** "Thursday, 17 Dec, 6:30 pm" in the given timezone. */
+export function formatBookedTime(date, timeZone) {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat('en-GB', { timeZone: safeTz(timeZone), weekday: 'long', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true })
+      .formatToParts(new Date(date))
+      .map((x) => [x.type, x.value])
+  );
+  return `${p.weekday}, ${p.day} ${p.month}, ${p.hour}:${p.minute} ${String(p.dayPeriod).toLowerCase()}`;
+}
+
 export const formatFor = (date, timeZone) =>
   `${new Intl.DateTimeFormat('en-US', { timeZone: safeTz(timeZone), weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(date)}`;
 
@@ -95,24 +127,39 @@ export const formatFor = (date, timeZone) =>
  */
 export async function autoScheduleFirstSession(exchangeOrId, actor) {
   try {
-    // Always work from the stored exchange (callers may hold a stale copy).
-    const exchange = exchangeOrId && (await ExchangeRequest.findById(exchangeOrId._id ?? exchangeOrId));
-    if (!exchange || exchange.status !== 'accepted') return null;
-    const settings = await Setting.get();
-    if (settings.autoScheduleFirstSession === false) return null;
-    if (await Session.exists({ exchangeRequest: exchange._id, status: { $in: ['proposed', 'scheduled', 'completed'] } })) return null;
+    const exchangeId = exchangeOrId?._id ?? exchangeOrId;
+    if (!exchangeId) return null;
+    // One booking at a time per exchange (two acceptance paths firing together can't book twice).
+    return await withLocks([`autobook:${exchangeId}`], () => bookFirstSession(exchangeId, actor));
+  } catch (err) {
+    console.error('Auto-scheduling failed:', err.message);
+    return null;
+  }
+}
 
-    const teacherId = exchange.sender?._id ?? exchange.sender;
-    const learnerId = exchange.receiver?._id ?? exchange.receiver;
-    const skillId = exchange.teachingSkill?._id ?? exchange.teachingSkill;
-    const [teacher, learner, skill] = await Promise.all([
-      User.findById(teacherId).select('name availability timezone').lean(),
-      User.findById(learnerId).select('name availability timezone').lean(),
-      Skill.findById(skillId).select('name').lean(),
-    ]);
-    if (!teacher || !learner || !skill) return null;
+async function bookFirstSession(exchangeId, actor) {
+  // Always work from the stored exchange (callers may hold a stale copy).
+  const exchange = await ExchangeRequest.findById(exchangeId);
+  if (!exchange || exchange.status !== 'accepted') return null;
+  const settings = await Setting.get();
+  if (settings.autoScheduleFirstSession === false) return null;
+  const { leadMs, searchDays, durationMin } = autoScheduleOptions(settings);
+  if (await Session.exists({ exchangeRequest: exchange._id, status: { $in: ['proposed', 'scheduled', 'completed'] } })) return null;
 
-    const horizon = new Date(Date.now() + (SEARCH_DAYS + 2) * 86400000);
+  const teacherId = exchange.sender?._id ?? exchange.sender;
+  const learnerId = exchange.receiver?._id ?? exchange.receiver;
+  const skillId = exchange.teachingSkill?._id ?? exchange.teachingSkill;
+  const [teacher, learner, skill] = await Promise.all([
+    User.findById(teacherId).select('name availability timezone').lean(),
+    User.findById(learnerId).select('name availability timezone').lean(),
+    Skill.findById(skillId).select('name').lean(),
+  ]);
+  if (!teacher || !learner || !skill) return null;
+
+  // Members' own sessions are locked too, so a manual booking for either can't land in the same slot meanwhile.
+  return withLocks([`member:${teacherId}`, `member:${learnerId}`], async () => {
+    const from = new Date(Date.now() + leadMs);
+    const horizon = new Date(from.getTime() + searchDays * 86400000 + durationMin * 60000);
     const booked = await Session.find({
       status: { $in: ['proposed', 'scheduled'] },
       $or: [{ teacher: { $in: [teacherId, learnerId] } }, { learner: { $in: [teacherId, learnerId] } }],
@@ -121,13 +168,14 @@ export async function autoScheduleFirstSession(exchangeOrId, actor) {
     }).select('scheduledDate endDate').lean();
     const busy = booked.map((s) => [new Date(s.scheduledDate).getTime(), new Date(s.endDate).getTime()]);
 
-    const found = findCommonSlot(teacher, learner, { busy });
+    const found = findCommonSlot(teacher, learner, { from, durationMin, searchDays, busy });
     if (!found) {
+      const window = searchDays === 1 ? 'the next day' : `the next ${searchDays} days`;
       for (const u of [teacher, learner]) {
         await notify(u._id, {
           type: 'session_auto_scheduled',
           title: 'Pick a time for your first session',
-          message: 'We couldn’t find a shared free time in the next two weeks. Schedule your first session manually, or update your availability.',
+          message: `We couldn’t find a shared free time in ${window}. Schedule your first session manually, or update your availability.`,
           link: '/sessions',
         });
       }
@@ -145,15 +193,15 @@ export async function autoScheduleFirstSession(exchangeOrId, actor) {
       learner: learnerId,
       skill: skillId,
       scheduledDate: found.start,
-      duration: AUTO_SESSION_MINUTES,
+      duration: durationMin,
       status: 'scheduled',
       proposedBy: actor?._id ?? actor ?? teacherId,
       autoScheduled: true,
     });
 
     // Confirmed on creation: create its meeting now (status "scheduled", joinable once the session starts).
+    const { ensureMeetingForSession } = await import('./meetingService.js');
     try {
-      const { ensureMeetingForSession } = await import('./meetingService.js');
       await ensureMeetingForSession(session);
     } catch (err) {
       console.error(`Could not create the meeting of session ${session._id}:`, err.message); // backfill retries later
@@ -162,20 +210,8 @@ export async function autoScheduleFirstSession(exchangeOrId, actor) {
     const { onSessionScheduled } = await import('./matchService.js');
     await onSessionScheduled(session);
 
-    for (const u of [teacher, learner]) {
-      const partner = String(u._id) === String(teacherId) ? learner : teacher;
-      const role = String(u._id) === String(teacherId) ? `You'll teach ${skill.name}` : `You'll learn ${skill.name}`;
-      await notify(u._id, {
-        type: 'session_auto_scheduled',
-        title: `First session booked with ${partner.name} 📅`,
-        message: `${formatFor(found.start, u.timezone)} · ${AUTO_SESSION_MINUTES} min. ${role}. The meeting room opens when the session starts.`.slice(0, 500),
-        link: '/sessions',
-      });
-      emitToUser(u._id, 'session:updated', { id: session._id, status: session.status });
-    }
+    const { notifySessionBooked } = await import('./sessionNotifyService.js');
+    await notifySessionBooked(session, { auto: true });
     return session;
-  } catch (err) {
-    console.error('Auto-scheduling failed:', err.message);
-    return null;
-  }
+  });
 }

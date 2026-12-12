@@ -25,6 +25,21 @@ npm run report      # HTML report
 
 Restart the backend (fresh DB) before a full run. Override URLs with `API_URL` / `WEB_URL`.
 
+### Booking emails and the proposal reminder (`api/booking.spec.js`)
+
+Emails are printed to the API's console when SMTP isn't configured, and the "still waiting" reminder fires
+after 12 hours. To check both, start the API with a short delay, save its console to a file, and give
+the tests the same values:
+
+```bash
+# backend
+PROPOSAL_REMINDER_HOURS=0.005 ... node server.js --memory-db > api.log 2>&1
+# tests
+SERVER_LOG=/path/to/api.log PROPOSAL_REMINDER_HOURS=0.005 npx playwright test api/booking.spec.js
+```
+
+Without them, the email assertions and the reminder test are skipped. The reminder test takes about 2 minutes.
+
 - UI tests use the installed Google Chrome (`PW_CHANNEL=chrome`). Some Windows setups block Playwright's
   downloaded browser (`spawn UNKNOWN`). Use `PW_CHANNEL=msedge`, or `PW_CHANNEL=chromium` for the bundled
   browser after `npx playwright install chromium`.

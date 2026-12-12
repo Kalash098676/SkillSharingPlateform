@@ -39,6 +39,12 @@ const sessionSchema = new mongoose.Schema(
       },
     ],
     reminderSent: { type: Boolean, default: false },
+    // When the current time was proposed (creation or reschedule); drives the "still waiting" reminder.
+    proposedAt: { type: Date },
+    // The partner was reminded once about the current pending proposal (reset when a new time is proposed).
+    proposalReminderSentAt: { type: Date },
+    // The start time the "session booked" notice was last sent for (no duplicate notices for one booking).
+    bookedNoticeFor: { type: Date },
     // Booked by the system when the match was confirmed (see services/autoScheduleService.js).
     autoScheduled: { type: Boolean, default: false },
   },

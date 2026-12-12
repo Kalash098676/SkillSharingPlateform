@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 
 const hex = /^#[0-9a-fA-F]{6}$/;
+export const AUTO_SESSION_LENGTHS = [30, 45, 60, 90, 120];
 
 // Singleton platform settings document managed from the admin panel.
 const settingSchema = new mongoose.Schema(
@@ -17,6 +18,16 @@ const settingSchema = new mongoose.Schema(
     matchAlgorithm: { type: String, enum: ['rule-based-v2', 'skill-first', 'schedule-first', 'related-skills'], default: 'rule-based-v2' },
     // Book the first study session automatically as soon as a match is confirmed.
     autoScheduleFirstSession: { type: Boolean, default: true },
+    // How the automatic first session is booked (see services/autoScheduleService.js).
+    autoScheduleLeadHours: { type: Number, default: 24, min: 1, max: 168 }, // earliest start, hours from now
+    autoScheduleSearchDays: { type: Number, default: 14, min: 1, max: 30 }, // how far ahead to look for a common slot
+    autoScheduleDurationMinutes: {
+      type: Number,
+      default: 60,
+      validate: { validator: (v) => AUTO_SESSION_LENGTHS.includes(v), message: 'Session length must be 30, 45, 60, 90 or 120 minutes' },
+    },
+    // Confirm a member-scheduled session straight away when it falls inside the partner's saved availability.
+    autoConfirmManualSessions: { type: Boolean, default: false },
     // Global theme (members can still pick light/dark and a personal accent)
     theme: {
       primary: { type: String, match: hex, default: '#5145CD' },

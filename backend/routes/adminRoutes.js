@@ -4,6 +4,7 @@ import * as c from '../controllers/adminController.js';
 import { protect, adminOnly } from '../middleware/auth.js';
 import validate from '../middleware/validate.js';
 import { EXCHANGE_STATUS, MATCH_STATUS } from '../models/index.js';
+import { AUTO_SESSION_LENGTHS } from '../models/Setting.js';
 import * as m from '../controllers/adminMatchController.js';
 import * as mt from '../controllers/adminMeetingController.js';
 
@@ -107,6 +108,10 @@ router.put(
     body('matchMinScore').optional().isInt({ min: 0, max: 100 }).toInt(),
     body('matchAlgorithm').optional().isIn(['rule-based-v2', 'skill-first', 'schedule-first', 'related-skills']).withMessage('Unknown matching algorithm'),
     body('autoScheduleFirstSession').optional().isBoolean().toBoolean(),
+    body('autoScheduleLeadHours').optional().isInt({ min: 1, max: 168 }).withMessage('Earliest booking must be 1–168 hours from now').toInt(),
+    body('autoScheduleSearchDays').optional().isInt({ min: 1, max: 30 }).withMessage('Search window must be 1–30 days').toInt(),
+    body('autoScheduleDurationMinutes').optional().isIn(AUTO_SESSION_LENGTHS.map(String)).withMessage('Session length must be 30, 45, 60, 90 or 120 minutes').toInt(),
+    body('autoConfirmManualSessions').optional().isBoolean().toBoolean(),
     body('theme').optional().isObject(),
     ...['primary', 'secondary', 'accent', 'background', 'card', 'darkBackground', 'darkCard'].map((k) =>
       body(`theme.${k}`).optional().matches(/^#[0-9a-fA-F]{6}$/).withMessage(`${k} must be a hex colour like #5145CD`)

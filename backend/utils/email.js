@@ -33,3 +33,11 @@ export const emailLayout = (title, body) => `
   ${body}
   <p style="color:#64748b;font-size:12px;margin-top:32px">Share What You Know. Learn What You Love.</p>
 </div>`;
+
+/** Escape member-written text (titles, names) before putting it into an HTML email. */
+export const escapeHtml = (s = '') =>
+  String(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+
+/** A call-to-action button for emails. `href` must be a URL we built, never member input. */
+export const emailButton = (href, label) =>
+  `<p style="margin:24px 0"><a href="${escapeHtml(href)}" style="background:#5145CD;color:#fff;padding:10px 18px;border-radius:10px;text-decoration:none;font-weight:600">${escapeHtml(label)}</a></p>`;

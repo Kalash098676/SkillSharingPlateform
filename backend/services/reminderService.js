@@ -2,6 +2,8 @@ import { Session, Setting } from '../models/index.js';
 import { notify } from './notificationService.js';
 import { sendEmail, emailLayout } from '../utils/email.js';
 import { expireMatches } from './matchService.js';
+import { notifySessionProposed } from './sessionNotifyService.js';
+import config from '../config/env.js';
 
 /** Notify both participants shortly before a scheduled session starts. */
 export async function sendSessionReminders() {
@@ -39,10 +41,43 @@ export async function sendSessionReminders() {
   }
 }
 
+/**
+ * Remind the partner, once, about a session proposal still unanswered after PROPOSAL_REMINDER_HOURS (12h)
+ * whose start is still ahead. A new proposed time (reschedule) clears the flag, so it gets its own reminder.
+ */
+export async function sendProposalReminders(limit = 200) {
+  const now = new Date();
+  const cutoff = new Date(now.getTime() - config.proposalReminderHours * 3600000);
+  const due = await Session.find({
+    status: 'proposed',
+    scheduledDate: { $gt: now },
+    proposalReminderSentAt: { $exists: false },
+    // Sessions proposed before proposedAt existed fall back to their creation time.
+    $or: [{ proposedAt: { $lte: cutoff } }, { proposedAt: { $exists: false }, createdAt: { $lte: cutoff } }],
+  })
+    .select('title teacher learner skill scheduledDate duration proposedBy')
+    .limit(limit);
+
+  for (const s of due) {
+    // Claim it atomically (several instances / overlapping runs), and only while it is still unanswered.
+    const claimed = await Session.updateOne(
+      { _id: s._id, status: 'proposed', proposedBy: s.proposedBy, proposalReminderSentAt: { $exists: false } },
+      { proposalReminderSentAt: new Date() }
+    );
+    if (!claimed.modifiedCount) continue;
+    try {
+      await notifySessionProposed(s, s.proposedBy, { reminder: true });
+    } catch (err) {
+      console.error(`Proposal reminder for session ${s._id} failed:`, err.message);
+    }
+  }
+}
+
 export function startReminderScheduler(intervalMs = 60 * 1000) {
   let tick = 0;
   const run = () => {
     sendSessionReminders().catch((err) => console.error('Reminder job failed:', err.message));
+    sendProposalReminders().catch((err) => console.error('Proposal reminder job failed:', err.message));
     // Every 10 minutes: expire matches nobody answered in time.
     if (tick++ % 10 === 0) expireMatches().catch((err) => console.error('Match expiry job failed:', err.message));
   };

@@ -49,7 +49,9 @@ export default function ScheduleSessionModal({ open, onClose, exchanges = [], de
     setBusy(true);
     try {
       const { data } = await api.post('/sessions', { ...form, duration: Number(form.duration), scheduledDate: new Date(form.scheduledDate).toISOString() });
-      toast.success('Session proposed! Waiting for confirmation.');
+      // The server says whether it was confirmed straight away or why it waits for the partner.
+      if (data.autoConfirmed) toast.success(data.message || 'Session confirmed!');
+      else toast.success(data.message || 'Session proposed! Waiting for confirmation.', { duration: data.message?.startsWith('Sent to') ? 7000 : 4000 });
       onCreated?.(data.session);
       onClose();
     } catch (err) {

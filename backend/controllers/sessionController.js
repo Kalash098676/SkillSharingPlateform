@@ -1,4 +1,4 @@
-import { Session, ExchangeRequest } from '../models/index.js';
+import { Session, ExchangeRequest, Setting, User } from '../models/index.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import ApiError from '../utils/ApiError.js';
 import { isValidId, sameId, getPagination, paginated } from '../utils/helpers.js';
@@ -9,6 +9,9 @@ import { onSessionScheduled, onSessionStarted } from '../services/matchService.j
 import {
   ensureMeetingForSession, announceMeetingReady, syncMeetingSchedule, closeMeeting, meetingPath, isSessionActive, OPEN_MEETING_STATUS,
 } from '../services/meetingService.js';
+import { isWithinAvailability } from '../services/autoScheduleService.js';
+import { notifySessionBooked, notifySessionProposed, START_EARLY_MIN } from '../services/sessionNotifyService.js';
+import { withLocks } from '../utils/keyedLock.js';
 
 const populateSession = (q) =>
   q.populate([
@@ -38,6 +41,9 @@ async function transition(s, expected, update) {
   if (!next) throw ApiError.conflict('This session was just updated. Refresh and try again.');
   return next;
 }
+
+/** Serialise bookings that involve these members: "no overlap" check + write can't interleave. */
+const lockMembers = (ids, fn) => withLocks(ids.map((id) => `member:${id?._id ?? id}`), fn);
 
 const otherOf = (s, uid) => (sameId(s.teacher, uid) ? s.learner : s.teacher);
 const broadcast = (s) => [s.teacher, s.learner].forEach((u) => emitToUser(u?._id ?? u, 'session:updated', { id: s._id, status: s.status }));
@@ -78,30 +84,66 @@ export const createSession = asyncHandler(async (req, res) => {
   else throw ApiError.badRequest('The skill must be one of the two skills in this exchange');
 
   const start = parseStart(scheduledDate);
-  await assertNoOverlap([teacher, learner], start, Number(duration));
+  const durationMin = Number(duration);
 
-  const session = await Session.create({
-    exchangeRequest: ex._id,
-    title,
-    description,
-    teacher,
-    learner,
-    skill: skillId,
-    scheduledDate: start,
-    duration: Number(duration),
-    meetingLink,
-    proposedBy: req.user._id,
+  // Auto-confirm (admin setting, off by default): book it straight away when the time is inside the partner's
+  // SAVED availability. Otherwise the partner confirms as usual, and the proposer is told why.
+  const partner = await User.findById(sameId(teacher, req.user._id) ? learner : teacher).select('name availability timezone').lean();
+  const { autoConfirmManualSessions } = await Setting.get();
+  let confirm = false;
+  let message = `Session proposed. Waiting for ${partner?.name || 'your partner'} to confirm.`;
+  if (autoConfirmManualSessions && partner) {
+    if (!partner.availability?.length) {
+      message = `Sent to ${partner.name} to confirm: they haven't saved their availability, so it can't be confirmed automatically.`;
+    } else if (isWithinAvailability(partner, start, durationMin, { fallbackTz: req.user.timezone })) {
+      confirm = true;
+      message = `Session confirmed: the time is inside ${partner.name}'s availability.`;
+    } else {
+      const slots = partner.availability.map((a) => a.replace('-', ' ')).join(', ');
+      message = `Sent to ${partner.name} to confirm: this time is outside their saved availability (${slots}).`;
+    }
+  }
+
+  const session = await lockMembers([teacher, learner], async () => {
+    await assertNoOverlap([teacher, learner], start, durationMin);
+    return Session.create({
+      exchangeRequest: ex._id,
+      title,
+      description,
+      teacher,
+      learner,
+      skill: skillId,
+      scheduledDate: start,
+      duration: durationMin,
+      meetingLink,
+      proposedBy: req.user._id,
+      proposedAt: new Date(),
+      status: confirm ? 'scheduled' : 'proposed',
+    });
   });
+
+  if (confirm) {
+    // Same as acceptSession after confirmation.
+    await createMeetingSafely(session);
+    await onSessionScheduled(session);
+    await notifySessionBooked(session); // both members: notification + email + session:updated + admin refresh
+  } else {
+    await notifySessionProposed(session, req.user);
+    broadcast(session);
+  }
   await populateSession(session);
-  await notify(otherOf(session, req.user._id)._id, {
-    type: 'session_proposed',
-    title: `${req.user.name} proposed a session`,
-    message: `"${session.title}" on ${fmt(session.scheduledDate)} (${session.duration} min)`,
-    link: '/sessions?tab=pending',
-  });
-  broadcast(session);
-  res.status(201).json({ success: true, session });
+  res.status(201).json({ success: true, session, autoConfirmed: confirm, message });
 });
+
+/** Create a confirmed session's meeting; a failure is logged (the backfill retries) and never fails the request. */
+async function createMeetingSafely(session) {
+  try {
+    const { meeting } = await ensureMeetingForSession(session);
+    if (meeting) session.meeting = meeting._id;
+  } catch (err) {
+    console.error(`Could not create the meeting of session ${session._id}:`, err.message);
+  }
+}
 
 // GET /api/sessions?scope=upcoming|pending|past|all
 export const listSessions = asyncHandler(async (req, res) => {
@@ -138,24 +180,15 @@ export const acceptSession = asyncHandler(async (req, res) => {
   if (s.status !== 'proposed') throw ApiError.badRequest(`This session is ${s.status}`);
   if (sameId(s.proposedBy, req.user._id)) throw ApiError.forbidden('The other participant must accept your proposal');
   if (s.scheduledDate < new Date()) throw ApiError.badRequest('This proposed time has already passed. Please reschedule.');
-  await assertNoOverlap([s.teacher, s.learner], s.scheduledDate, s.duration, s._id);
-  const accepted = await transition(s, { status: 'proposed', proposedBy: s.proposedBy, scheduledDate: s.scheduledDate }, { status: 'scheduled' });
-  // Confirmed: create its meeting now (status "scheduled", not joinable until the session starts).
-  try {
-    const { meeting } = await ensureMeetingForSession(accepted);
-    if (meeting) accepted.meeting = meeting._id;
-  } catch (err) {
-    console.error(`Could not create the meeting of session ${accepted._id}:`, err.message); // backfill retries later
-  }
-  await onSessionScheduled(accepted);
-  await populateSession(accepted);
-  await notify(accepted.proposedBy._id, {
-    type: 'session_updated',
-    title: `${req.user.name} accepted your session`,
-    message: `"${accepted.title}" is confirmed for ${fmt(accepted.scheduledDate)}.`,
-    link: '/sessions',
+  const accepted = await lockMembers([s.teacher, s.learner], async () => {
+    await assertNoOverlap([s.teacher, s.learner], s.scheduledDate, s.duration, s._id);
+    return transition(s, { status: 'proposed', proposedBy: s.proposedBy, scheduledDate: s.scheduledDate }, { status: 'scheduled' });
   });
-  broadcast(accepted);
+  // Confirmed: create its meeting now (status "scheduled", not joinable until the session starts).
+  await createMeetingSafely(accepted);
+  await onSessionScheduled(accepted);
+  await notifySessionBooked(accepted); // both members: notification + email + session:updated + admin refresh
+  await populateSession(accepted);
   res.json({ success: true, session: accepted });
 });
 
@@ -184,22 +217,22 @@ export const rescheduleSession = asyncHandler(async (req, res) => {
   if (s.startedAt) throw ApiError.badRequest('This session has already started and cannot be rescheduled');
   const start = parseStart(req.body.scheduledDate);
   const duration = Number(req.body.duration) || s.duration;
-  await assertNoOverlap([s.teacher, s.learner], start, duration, s._id);
-  const moved = await transition(
-    s,
-    { status: { $in: ['proposed', 'scheduled'] }, startedAt: { $exists: false } },
-    // The other side must confirm the new time. endDate is normally derived in a validate hook, which updates skip.
-    { scheduledDate: start, duration, endDate: new Date(start.getTime() + duration * 60000), status: 'proposed', proposedBy: req.user._id, reminderSent: false }
-  );
+  const moved = await lockMembers([s.teacher, s.learner], async () => {
+    await assertNoOverlap([s.teacher, s.learner], start, duration, s._id);
+    return transition(
+      s,
+      { status: { $in: ['proposed', 'scheduled'] }, startedAt: { $exists: false } },
+      // The other side must confirm the new time. endDate is normally derived in a validate hook, which updates skip.
+      {
+        scheduledDate: start, duration, endDate: new Date(start.getTime() + duration * 60000), status: 'proposed',
+        proposedBy: req.user._id, proposedAt: new Date(), reminderSent: false, $unset: { proposalReminderSentAt: 1, bookedNoticeFor: 1 },
+      }
+    );
+  });
   // The meeting stays (scheduled) but can't be joined while the new time awaits confirmation ("proposed").
   if (moved.meeting) await syncMeetingSchedule(moved._id, moved.scheduledDate);
+  await notifySessionProposed(moved, req.user, { rescheduled: true });
   await populateSession(moved);
-  await notify(otherOf(moved, req.user._id)._id, {
-    type: 'session_updated',
-    title: `${req.user.name} proposed a new time`,
-    message: `"${moved.title}" moved to ${fmt(moved.scheduledDate)}. Please confirm.`,
-    link: '/sessions?tab=pending',
-  });
   broadcast(moved);
   res.json({ success: true, session: moved });
 });
@@ -222,7 +255,6 @@ export const cancelSession = asyncHandler(async (req, res) => {
   res.json({ success: true, session: cancelled });
 });
 
-const START_EARLY_MIN = 15;
 const START_LATE_MIN = 120;
 
 /** "Start" on a session that is already running: make sure its room exists (repairs older sessions) and return it. */

@@ -1,14 +1,20 @@
+import { Children, cloneElement, isValidElement, useId } from 'react';
 import { cn } from '../../utils/format';
 
 export default function FormField({ label, error, hint, children, className = '', required }) {
+  // Link the label to a single native field (input/select/textarea), so screen readers announce it and
+  // clicking the label focuses it. Fields that already carry an id keep it.
+  const autoId = useId();
+  const only = Children.count(children) === 1 && isValidElement(children) && typeof children.type === 'string' ? children : null;
+  const fieldId = only ? only.props.id || autoId : undefined;
   return (
     <div className={className}>
       {label && (
-        <label className="label">
+        <label className="label" htmlFor={fieldId}>
           {label} {required && <span className="text-rose-500">*</span>}
         </label>
       )}
-      {children}
+      {only && !only.props.id ? cloneElement(only, { id: fieldId }) : children}
       {error ? <p className="field-error">{error}</p> : hint ? <p className="mt-1 text-xs text-navy-400">{hint}</p> : null}
     </div>
   );

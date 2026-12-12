@@ -45,6 +45,8 @@ const config = {
   },
   // Timezone assumed for members whose browser timezone isn't known yet (auto-scheduling).
   defaultTimezone: process.env.DEFAULT_TIMEZONE || 'UTC',
+  // Remind the partner about a session proposal still unanswered after this many hours (decimals allowed).
+  proposalReminderHours: Number(process.env.PROPOSAL_REMINDER_HOURS) > 0 ? Number(process.env.PROPOSAL_REMINDER_HOURS) : 12,
   smtp: {
     host: process.env.SMTP_HOST,
     port: Number(process.env.SMTP_PORT) || 587,

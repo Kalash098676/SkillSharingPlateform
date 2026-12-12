@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Save, Settings2, Sparkles, CalendarClock } from 'lucide-react';
+import { Save, Settings2, Sparkles, CalendarClock, CalendarCheck2, AlertTriangle } from 'lucide-react';
 import useFetch from '../../hooks/useFetch';
 import api, { getErrorMessage } from '../../services/api';
 import PageHeader from '../../components/common/PageHeader';
@@ -10,6 +10,8 @@ import Skeleton from '../../components/common/Skeleton';
 import { ChangePasswordCard } from '../app/Settings';
 import ThemeEditorCard from '../../components/admin/ThemeEditorCard';
 import AppearanceCard from '../../components/common/AppearanceCard';
+
+const SESSION_LENGTHS = [30, 45, 60, 90, 120];
 
 export default function AdminSettings() {
   const { data, loading, error, refetch } = useFetch('/admin/settings');
@@ -27,6 +29,11 @@ export default function AdminSettings() {
     const minScore = Number(form.matchMinScore);
     if (!(expiry >= 1 && expiry <= 90)) return toast.error('Match expiry must be 1–90 days');
     if (!(minScore >= 0 && minScore <= 100)) return toast.error('Minimum match score must be 0–100');
+    const autoLead = Number(form.autoScheduleLeadHours ?? 24);
+    const autoDays = Number(form.autoScheduleSearchDays ?? 14);
+    const autoLength = Number(form.autoScheduleDurationMinutes ?? 60);
+    if (!(Number.isInteger(autoLead) && autoLead >= 1 && autoLead <= 168)) return toast.error('Earliest booking must be 1–168 hours from now');
+    if (!(Number.isInteger(autoDays) && autoDays >= 1 && autoDays <= 30)) return toast.error('Search window must be 1–30 days');
     setBusy(true);
     try {
       const { data: res } = await api.put('/admin/settings', {
@@ -38,6 +45,10 @@ export default function AdminSettings() {
         matchMinScore: minScore,
         matchAlgorithm: form.matchAlgorithm,
         autoScheduleFirstSession: form.autoScheduleFirstSession,
+        autoScheduleLeadHours: autoLead,
+        autoScheduleSearchDays: autoDays,
+        autoScheduleDurationMinutes: autoLength,
+        autoConfirmManualSessions: Boolean(form.autoConfirmManualSessions),
       });
       setForm(res.settings);
       toast.success('Settings saved');
@@ -115,7 +126,7 @@ export default function AdminSettings() {
           <label className="flex items-center justify-between gap-4 rounded-xl border border-navy-50 p-4">
             <span>
               <span className="flex items-center gap-1.5 text-sm font-medium"><CalendarClock size={15} className="text-brand-600" /> Auto-schedule the first session</span>
-              <span className="text-xs text-navy-400">When a match is confirmed, book a 60-minute session at the earliest time both members are available (24h+ ahead). Members can reschedule.</span>
+              <span className="text-xs text-navy-400">When a match is confirmed, book a session at the earliest time both members are available, create its meeting and notify both by app and email. Members can reschedule.</span>
             </span>
             <button
               type="button"
@@ -125,6 +136,44 @@ export default function AdminSettings() {
               className={`relative h-6 w-11 shrink-0 rounded-full transition ${form.autoScheduleFirstSession !== false ? 'bg-brand-600' : 'bg-navy-200'}`}
             >
               <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-surface shadow transition ${form.autoScheduleFirstSession !== false ? 'left-[22px]' : 'left-0.5'}`} />
+            </button>
+          </label>
+          <fieldset disabled={!(form.autoScheduleFirstSession !== false)} className="space-y-2 disabled:opacity-50">
+            <div className="grid gap-4 sm:grid-cols-3">
+              <FormField label="Earliest booking (hours from now)">
+                <input type="number" min={1} max={168} step={1} className="input" value={form.autoScheduleLeadHours ?? 24} onChange={(e) => setForm({ ...form, autoScheduleLeadHours: e.target.value })} />
+              </FormField>
+              <FormField label="Search window (days)">
+                <input type="number" min={1} max={30} step={1} className="input" value={form.autoScheduleSearchDays ?? 14} onChange={(e) => setForm({ ...form, autoScheduleSearchDays: e.target.value })} />
+              </FormField>
+              <FormField label="Session length">
+                <select className="input" value={form.autoScheduleDurationMinutes ?? 60} onChange={(e) => setForm({ ...form, autoScheduleDurationMinutes: Number(e.target.value) })}>
+                  {SESSION_LENGTHS.map((m) => <option key={m} value={m}>{m} minutes</option>)}
+                </select>
+              </FormField>
+            </div>
+            <p className="text-xs text-navy-400">
+              The first session is booked no sooner than the earliest-booking time, at the first slot inside both members&apos; availability
+              within the search window. If none is found, both members are asked to schedule it themselves.
+            </p>
+          </fieldset>
+          <label className="flex items-center justify-between gap-4 rounded-xl border border-navy-50 p-4">
+            <span>
+              <span className="flex items-center gap-1.5 text-sm font-medium"><CalendarCheck2 size={15} className="text-brand-600" /> Auto-confirm member-scheduled sessions</span>
+              <span className="mt-1 flex items-start gap-1.5 text-xs text-amber-700">
+                <AlertTriangle size={13} className="mt-px shrink-0" />
+                Sessions a member schedules are confirmed without the partner accepting. Only enable if members always keep their availability up to date.
+              </span>
+              <span className="mt-1 block text-xs text-navy-400">Only times inside the partner&apos;s saved availability are confirmed; anything else still waits for the partner.</span>
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={Boolean(form.autoConfirmManualSessions)}
+              onClick={() => setForm({ ...form, autoConfirmManualSessions: !form.autoConfirmManualSessions })}
+              className={`relative h-6 w-11 shrink-0 rounded-full transition ${form.autoConfirmManualSessions ? 'bg-brand-600' : 'bg-navy-200'}`}
+            >
+              <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-surface shadow transition ${form.autoConfirmManualSessions ? 'left-[22px]' : 'left-0.5'}`} />
             </button>
           </label>
           <div className="flex justify-end"><button className="btn-primary" disabled={busy}><Save size={16} /> {busy ? 'Saving…' : 'Save settings'}</button></div>
