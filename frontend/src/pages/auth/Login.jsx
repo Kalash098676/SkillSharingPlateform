@@ -9,8 +9,12 @@ import { getErrorMessage } from '../../services/api';
 import { cn } from '../../utils/format';
 import { ShieldCheck } from 'lucide-react';
 
-// Demo admin login, shown only when both variables are set in frontend/.env.
-const DEMO_ADMIN = { email: import.meta.env.VITE_DEMO_ADMIN_EMAIL, password: import.meta.env.VITE_DEMO_ADMIN_PASSWORD };
+// Demo admin login shown below the form. Vercel/.env variables override these defaults.
+// These must match ADMIN_EMAIL / ADMIN_PASSWORD on the backend (Render).
+const DEMO_ADMIN = {
+  email: import.meta.env.VITE_DEMO_ADMIN_EMAIL || 'admin@skillbridge.app',
+  password: import.meta.env.VITE_DEMO_ADMIN_PASSWORD || 'ChangeMe@123',
+};
 
 export default function Login() {
   const { login } = useAuth();
@@ -58,18 +62,16 @@ export default function Login() {
       <p className="mt-6 text-center text-sm text-navy-500">
         New to SkillBridge? <Link to="/register" className="font-semibold text-brand-600 hover:text-brand-800">Create an account</Link>
       </p>
-      {DEMO_ADMIN.email && DEMO_ADMIN.password && (
-        <div className="mt-6 rounded-xl border border-dashed border-navy-200 bg-navy-50 p-4 text-sm">
-          <p className="mb-2 flex items-center gap-1.5 font-semibold text-navy-800"><ShieldCheck size={16} className="text-brand-600" /> Admin demo login</p>
-          <dl className="space-y-1 text-navy-600">
-            <div className="flex flex-wrap gap-x-2"><dt className="w-20 text-navy-500">Email</dt><dd className="break-all font-mono text-navy-900">{DEMO_ADMIN.email}</dd></div>
-            <div className="flex flex-wrap gap-x-2"><dt className="w-20 text-navy-500">Password</dt><dd className="font-mono text-navy-900">{DEMO_ADMIN.password}</dd></div>
-          </dl>
-          <button type="button" className="btn-secondary btn-sm mt-3 w-full" onClick={() => { setForm({ email: DEMO_ADMIN.email, password: DEMO_ADMIN.password }); setErrors({}); }}>
-            Use admin login
-          </button>
-        </div>
-      )}
+      <div className="mt-6 rounded-xl border border-dashed border-navy-200 bg-navy-50 p-4 text-sm">
+        <p className="mb-2 flex items-center gap-1.5 font-semibold text-navy-800"><ShieldCheck size={16} className="text-brand-600" /> Admin demo login</p>
+        <dl className="space-y-1 text-navy-600">
+          <div className="flex flex-wrap gap-x-2"><dt className="w-20 text-navy-500">Email</dt><dd className="break-all font-mono text-navy-900">{DEMO_ADMIN.email}</dd></div>
+          <div className="flex flex-wrap gap-x-2"><dt className="w-20 text-navy-500">Password</dt><dd className="font-mono text-navy-900">{DEMO_ADMIN.password}</dd></div>
+        </dl>
+        <button type="button" className="btn-secondary btn-sm mt-3 w-full" onClick={() => { setForm({ email: DEMO_ADMIN.email, password: DEMO_ADMIN.password }); setErrors({}); }}>
+          Use admin login
+        </button>
+      </div>
     </AuthShell>
   );
 }
