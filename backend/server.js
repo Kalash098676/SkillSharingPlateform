@@ -1,5 +1,5 @@
 import http from 'http';
-import config from './config/env.js';
+import config, { isAllowedOrigin } from './config/env.js';
 import { connectDB, disconnectDB } from './config/db.js';
 import app from './app.js';
 import { initSocket } from './services/socketService.js';
@@ -15,7 +15,7 @@ async function start() {
   await ensureMeetingsForActiveSessions();
 
   const server = http.createServer(app);
-  initSocket(server, config.clientUrls);
+  initSocket(server, (origin, cb) => cb(null, isAllowedOrigin(origin)));
   const reminderTimer = startReminderScheduler();
 
   server.listen(config.port, () => {
