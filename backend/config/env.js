@@ -20,7 +20,7 @@ const config = {
   isProd: process.env.NODE_ENV === 'production',
   port: Number(process.env.PORT) || 5000,
   serverUrl: process.env.SERVER_URL || `http://localhost:${process.env.PORT || 5000}`,
-  clientUrls: (process.env.CLIENT_URL || 'http://localhost:5173').split(',').map((s) => s.trim()),
+  clientUrls: (process.env.CLIENT_URL || 'http://localhost:5173').split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean),
   mongoUri: process.env.MONGO_URI,
   useMemoryDb,
   jwtSecret: process.env.JWT_SECRET,
@@ -57,3 +57,13 @@ const config = {
 };
 
 export default config;
+
+// CLIENT_URL entries may use "*" as a wildcard inside the host name, e.g.
+// https://skill-sharing-plateform-*-kalash-tyagi-s-projects.vercel.app (every Vercel deployment link).
+const originMatchers = config.clientUrls.map((o) =>
+  o.includes('*')
+    ? new RegExp('^' + o.replace(/[.+?^${}()|[\]\\/]/g, '\\$&').replace(/\*/g, '[a-z0-9-]*') + '$', 'i')
+    : o
+);
+export const isAllowedOrigin = (origin) =>
+  !origin || originMatchers.some((m) => (typeof m === 'string' ? m === origin : m.test(origin)));
