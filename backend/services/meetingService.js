@@ -16,7 +16,7 @@ import crypto from 'crypto';
 import { Meeting, Session } from '../models/index.js';
 import config from '../config/env.js';
 import { notify } from './notificationService.js';
-import { socketState, emitToUser } from './socketState.js';
+import { socketState, emitToUser, emitToAdmins } from './socketState.js';
 import { sameId } from '../utils/helpers.js';
 
 export const OPEN_MEETING_STATUS = ['scheduled', 'waiting', 'live'];
@@ -29,6 +29,10 @@ const generateRoomId = () => crypto.randomBytes(24).toString('base64url');
 export const meetingPath = (roomId) => `/meeting/${roomId}`;
 
 export const isSessionActive = (s) => s?.status === 'scheduled' && Boolean(s.startedAt);
+
+/** Tell open admin dashboards (Meeting Management) that a meeting was created or changed. */
+export const announceToAdmins = (meeting) =>
+  emitToAdmins('admin:meeting-updated', { id: meeting._id, sessionId: meeting.session?._id ?? meeting.session, status: meeting.status });
 
 /** What a participant can do with the meeting for this session, enforced on the server. */
 export function meetingAvailability(session, meeting) {
@@ -131,6 +135,7 @@ export async function ensureMeetingForSession(session) {
     return { meeting, created: false };
   }
   await Session.updateOne({ _id: session._id }, { meeting: meeting._id });
+  announceToAdmins(meeting);
 
   for (const uid of [teacher, learner]) {
     await notify(uid, {
@@ -142,6 +147,28 @@ export async function ensureMeetingForSession(session) {
     emitToUser(uid, 'meeting:updated', { sessionId: session._id, roomId: meeting.roomId, status: meeting.status });
   }
   return { meeting, created: true };
+}
+
+/**
+ * Create the missing room of every active session (started, not completed) that has none: sessions started
+ * by an older deployment without meetings, or whose room creation failed. Safe to call repeatedly.
+ */
+let lastBackfillAt = 0;
+export async function ensureMeetingsForActiveSessions({ minIntervalMs = 0 } = {}) {
+  if (Date.now() - lastBackfillAt < minIntervalMs) return 0;
+  lastBackfillAt = Date.now();
+  const sessions = await Session.find({ status: 'scheduled', startedAt: { $exists: true }, meeting: null })
+    .select('teacher learner title scheduledDate status startedAt meeting')
+    .limit(200);
+  let created = 0;
+  for (const s of sessions) {
+    try {
+      if ((await ensureMeetingForSession(s)).created) created += 1;
+    } catch (err) {
+      console.error(`Could not create the meeting of session ${s._id}:`, err.message);
+    }
+  }
+  return created;
 }
 
 // ---------------------------------------------------------------------------
@@ -165,6 +192,7 @@ export async function recordPresence(meeting, userId, joined) {
   const updated = await Meeting.findOneAndUpdate({ _id: meeting._id, status: { $in: OPEN_MEETING_STATUS } }, statusUpdate, { returnDocument: 'after' });
   if (updated) {
     for (const uid of updated.participants) emitToUser(uid, 'meeting:updated', { sessionId: updated.session, roomId: updated.roomId, status });
+    announceToAdmins(updated);
   }
   return updated;
 }
@@ -204,6 +232,7 @@ export async function closeMeeting(meetingId, status, { reason = '', by, notifyP
     io.in(channel).socketsLeave(channel);
   }
   dropRoom(meeting.roomId);
+  announceToAdmins(meeting);
 
   for (const uid of meeting.participants) {
     emitToUser(uid, 'meeting:updated', { sessionId: meeting.session?._id, roomId: meeting.roomId, status });

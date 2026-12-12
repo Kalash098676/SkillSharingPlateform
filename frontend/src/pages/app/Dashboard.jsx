@@ -137,7 +137,7 @@ export default function Dashboard() {
 
       <div className="grid gap-6 xl:grid-cols-3">
         {/* Activity chart */}
-        <section className="card p-5 xl:col-span-2">
+        <section className="card min-w-0 p-5 xl:col-span-2">
           <div className="mb-4 flex items-start justify-between">
             <div>
               <h2 className="section-title">Points earned per day, last 14 days</h2>
@@ -167,7 +167,7 @@ export default function Dashboard() {
         </section>
 
         {/* Notifications */}
-        <section className="card p-5">
+        <section className="card min-w-0 p-5">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="section-title">Recent notifications</h2>
             <Link to="/notifications" className="btn-ghost btn-sm">All</Link>
@@ -197,7 +197,7 @@ export default function Dashboard() {
 
       <div className="grid gap-6 lg:grid-cols-2">
         {/* Active exchanges */}
-        <section className="card p-5">
+        <section className="card min-w-0 p-5">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="section-title">Active exchanges</h2>
             <Link to="/exchanges" className="btn-ghost btn-sm">Manage</Link>
@@ -229,7 +229,7 @@ export default function Dashboard() {
         </section>
 
         {/* Upcoming sessions */}
-        <section className="card p-5">
+        <section className="card min-w-0 p-5">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="section-title">Upcoming sessions</h2>
             <Link to="/sessions" className="btn-ghost btn-sm">Calendar</Link>

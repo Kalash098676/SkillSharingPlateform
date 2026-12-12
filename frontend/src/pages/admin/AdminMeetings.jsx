@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { Video, Eye, Ban, AlertTriangle, CheckCircle2, CircleDashed, ShieldCheck, Info } from 'lucide-react';
 import api, { getErrorMessage } from '../../services/api';
 import useFetch from '../../hooks/useFetch';
 import useDebounce from '../../hooks/useDebounce';
+import useSocketEvent from '../../hooks/useSocketEvent';
 import PageHeader from '../../components/common/PageHeader';
 import Tabs from '../../components/common/Tabs';
 import DataTable from '../../components/common/DataTable';
@@ -178,9 +179,17 @@ export default function AdminMeetings() {
   const [version, setVersion] = useState(0);
 
   useEffect(() => setPage(1), [q]);
-  // Live-ish monitoring: refresh quietly every 20 seconds.
+  // Real-time: the API emits "admin:meeting-updated" whenever a meeting is created, joined/left, flagged or closed.
+  // Bursts (both participants joining at once) are coalesced into one quiet refresh.
+  const pendingRefresh = useRef(null);
+  useSocketEvent('admin:meeting-updated', () => {
+    clearTimeout(pendingRefresh.current);
+    pendingRefresh.current = setTimeout(() => { refresh(); setVersion((v) => v + 1); }, 400);
+  });
+  useEffect(() => () => clearTimeout(pendingRefresh.current), []);
+  // Fallback if the socket is disconnected: refresh quietly every 60 seconds.
   useEffect(() => {
-    const t = setInterval(() => refresh(), 20000);
+    const t = setInterval(() => refresh(), 60000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url]);

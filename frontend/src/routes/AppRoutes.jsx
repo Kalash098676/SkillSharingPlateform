@@ -108,6 +108,7 @@ export default function AppRoutes() {
             <Route path="reviews" element={<S><AdminReviews /></S>} />
             <Route path="analytics" element={<S><AdminAnalytics /></S>} />
             <Route path="settings" element={<S><AdminSettings /></S>} />
+            <Route path="notifications" element={<S><Notifications /></S>} />
           </Route>
         </Route>
 

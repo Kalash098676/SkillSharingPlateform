@@ -6,7 +6,7 @@ import { notify } from '../services/notificationService.js';
 import { awardPoints, recordActivity, evaluateBadges, POINTS } from '../services/gamificationService.js';
 import { emitToUser } from '../services/socketState.js';
 import { onSessionScheduled, onSessionStarted } from '../services/matchService.js';
-import { ensureMeetingForSession, closeMeeting, meetingPath } from '../services/meetingService.js';
+import { ensureMeetingForSession, closeMeeting, meetingPath, isSessionActive } from '../services/meetingService.js';
 
 const populateSession = (q) =>
   q.populate([
@@ -25,6 +25,16 @@ async function loadForParticipant(id, userId) {
   if (!s) throw ApiError.notFound('Session not found');
   if (!sameId(s.teacher, userId) && !sameId(s.learner, userId)) throw ApiError.forbidden('You are not part of this session');
   return s;
+}
+
+/**
+ * Apply a status change only if the session is still in the state this request checked. Two clicks at once
+ * (both accepting, accept vs reschedule, cancel vs start) would otherwise both pass the checks and both write.
+ */
+async function transition(s, expected, update) {
+  const next = await Session.findOneAndUpdate({ _id: s._id, ...expected }, update, { returnDocument: 'after', runValidators: true });
+  if (!next) throw ApiError.conflict('This session was just updated. Refresh and try again.');
+  return next;
 }
 
 const otherOf = (s, uid) => (sameId(s.teacher, uid) ? s.learner : s.teacher);
@@ -127,18 +137,17 @@ export const acceptSession = asyncHandler(async (req, res) => {
   if (sameId(s.proposedBy, req.user._id)) throw ApiError.forbidden('The other participant must accept your proposal');
   if (s.scheduledDate < new Date()) throw ApiError.badRequest('This proposed time has already passed. Please reschedule.');
   await assertNoOverlap([s.teacher, s.learner], s.scheduledDate, s.duration, s._id);
-  s.status = 'scheduled';
-  await s.save();
-  await onSessionScheduled(s);
-  await populateSession(s);
-  await notify(s.proposedBy._id, {
+  const accepted = await transition(s, { status: 'proposed', proposedBy: s.proposedBy, scheduledDate: s.scheduledDate }, { status: 'scheduled' });
+  await onSessionScheduled(accepted);
+  await populateSession(accepted);
+  await notify(accepted.proposedBy._id, {
     type: 'session_updated',
     title: `${req.user.name} accepted your session`,
-    message: `"${s.title}" is confirmed for ${fmt(s.scheduledDate)}.`,
+    message: `"${accepted.title}" is confirmed for ${fmt(accepted.scheduledDate)}.`,
     link: '/sessions',
   });
-  broadcast(s);
-  res.json({ success: true, session: s });
+  broadcast(accepted);
+  res.json({ success: true, session: accepted });
 });
 
 // PATCH /api/sessions/:id/reject
@@ -146,16 +155,15 @@ export const rejectSession = asyncHandler(async (req, res) => {
   const s = await loadForParticipant(req.params.id, req.user._id);
   if (s.status !== 'proposed') throw ApiError.badRequest(`This session is ${s.status}`);
   if (sameId(s.proposedBy, req.user._id)) throw ApiError.badRequest('Use cancel to withdraw your own proposal');
-  s.status = 'rejected';
-  await s.save();
-  await notify(s.proposedBy, {
+  const rejected = await transition(s, { status: 'proposed', proposedBy: s.proposedBy }, { status: 'rejected' });
+  await notify(rejected.proposedBy, {
     type: 'session_updated',
     title: `${req.user.name} declined a proposed session`,
-    message: `"${s.title}" — try proposing another time.`,
+    message: `"${rejected.title}" — try proposing another time.`,
     link: '/sessions?tab=past',
   });
-  broadcast(s);
-  res.json({ success: true, session: s });
+  broadcast(rejected);
+  res.json({ success: true, session: rejected });
 });
 
 // PATCH /api/sessions/:id/reschedule { scheduledDate, duration? }
@@ -166,21 +174,21 @@ export const rescheduleSession = asyncHandler(async (req, res) => {
   const start = parseStart(req.body.scheduledDate);
   const duration = Number(req.body.duration) || s.duration;
   await assertNoOverlap([s.teacher, s.learner], start, duration, s._id);
-  s.scheduledDate = start;
-  s.duration = duration;
-  s.status = 'proposed'; // the other side must confirm the new time
-  s.proposedBy = req.user._id;
-  s.reminderSent = false;
-  await s.save();
-  await populateSession(s);
-  await notify(otherOf(s, req.user._id)._id, {
+  const moved = await transition(
+    s,
+    { status: { $in: ['proposed', 'scheduled'] }, startedAt: { $exists: false } },
+    // The other side must confirm the new time. endDate is normally derived in a validate hook, which updates skip.
+    { scheduledDate: start, duration, endDate: new Date(start.getTime() + duration * 60000), status: 'proposed', proposedBy: req.user._id, reminderSent: false }
+  );
+  await populateSession(moved);
+  await notify(otherOf(moved, req.user._id)._id, {
     type: 'session_updated',
     title: `${req.user.name} proposed a new time`,
-    message: `"${s.title}" moved to ${fmt(s.scheduledDate)}. Please confirm.`,
+    message: `"${moved.title}" moved to ${fmt(moved.scheduledDate)}. Please confirm.`,
     link: '/sessions?tab=pending',
   });
-  broadcast(s);
-  res.json({ success: true, session: s });
+  broadcast(moved);
+  res.json({ success: true, session: moved });
 });
 
 // PATCH /api/sessions/:id/cancel
@@ -188,28 +196,35 @@ export const cancelSession = asyncHandler(async (req, res) => {
   const s = await loadForParticipant(req.params.id, req.user._id);
   if (!['proposed', 'scheduled'].includes(s.status)) throw ApiError.badRequest(`This session is already ${s.status}`);
   if (s.startedAt) throw ApiError.badRequest('This session has already started. Mark it complete instead.');
-  s.status = 'cancelled';
-  s.cancelledBy = req.user._id;
-  await s.save();
-  if (s.meeting) await closeMeeting(s.meeting, 'cancelled', { reason: 'Session cancelled', by: req.user._id });
-  await notify(otherOf(s, req.user._id), {
+  // Guarded on startedAt too, so a cancel can't land on a session the other participant just started.
+  const cancelled = await transition(s, { status: { $in: ['proposed', 'scheduled'] }, startedAt: { $exists: false } }, { status: 'cancelled', cancelledBy: req.user._id });
+  if (cancelled.meeting) await closeMeeting(cancelled.meeting, 'cancelled', { reason: 'Session cancelled', by: req.user._id });
+  await notify(otherOf(cancelled, req.user._id), {
     type: 'session_updated',
     title: `${req.user.name} cancelled a session`,
-    message: `"${s.title}" on ${fmt(s.scheduledDate)} was cancelled.`,
+    message: `"${cancelled.title}" on ${fmt(cancelled.scheduledDate)} was cancelled.`,
     link: '/sessions?tab=past',
   });
-  broadcast(s);
-  res.json({ success: true, session: s });
+  broadcast(cancelled);
+  res.json({ success: true, session: cancelled });
 });
 
 const START_EARLY_MIN = 15;
 const START_LATE_MIN = 120;
 
+/** "Start" on a session that is already running: make sure its room exists (repairs older sessions) and return it. */
+async function respondAlreadyStarted(res, s) {
+  const { meeting } = await ensureMeetingForSession(s);
+  if (meeting) s.meeting = meeting._id;
+  await populateSession(s);
+  res.json({ success: true, alreadyStarted: true, session: s });
+}
+
 // PATCH /api/sessions/:id/start — a participant actually starts a scheduled session
 export const startSession = asyncHandler(async (req, res) => {
   const s = await loadForParticipant(req.params.id, req.user._id);
   if (s.status !== 'scheduled') throw ApiError.badRequest(s.status === 'proposed' ? 'The other participant must accept this session first' : `This session is ${s.status}`);
-  if (s.startedAt) throw ApiError.badRequest('This session has already started');
+  if (s.startedAt) return respondAlreadyStarted(res, s);
   const nowMs = Date.now();
   if (nowMs < s.scheduledDate.getTime() - START_EARLY_MIN * 60000) {
     throw ApiError.badRequest(`You can start this session from ${START_EARLY_MIN} minutes before it begins (${fmt(s.scheduledDate)})`);
@@ -223,11 +238,23 @@ export const startSession = asyncHandler(async (req, res) => {
     { startedAt: new Date(), startedBy: req.user._id },
     { returnDocument: 'after' }
   );
-  if (!started) throw ApiError.conflict('This session was just started by the other participant');
-  await onSessionStarted(started, req.user);
+  if (!started) {
+    // Both participants pressed Start at the same moment and the other request won: hand back the same room.
+    const current = await Session.findById(s._id);
+    if (!isSessionActive(current)) throw ApiError.conflict('This session was just updated. Refresh and try again.');
+    return respondAlreadyStarted(res, current);
+  }
   // The session is now Active: create its private study room (idempotent) and notify both participants.
-  const { meeting } = await ensureMeetingForSession(started);
-  if (meeting) started.meeting = meeting._id;
+  let meeting;
+  try {
+    ({ meeting } = await ensureMeetingForSession(started));
+  } catch (err) {
+    // A started session without a room can't be held: undo the start so either participant can retry.
+    await Session.updateOne({ _id: started._id, meeting: null }, { $unset: { startedAt: 1, startedBy: 1 } });
+    throw err;
+  }
+  started.meeting = meeting._id;
+  await onSessionStarted(started, req.user);
   await populateSession(started);
   await notify(otherOf(started, req.user._id)._id, {
     type: 'session_started',

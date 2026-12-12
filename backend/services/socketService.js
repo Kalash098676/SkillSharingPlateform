@@ -17,6 +17,7 @@ export function initSocket(httpServer, corsOrigins) {
       const user = await authenticateToken(socket.handshake.auth?.token);
       socket.data.userId = String(user._id);
       socket.data.name = user.name;
+      socket.data.role = user.role;
       socket.data.conversations = new Set(); // conversations this socket is verified for
       next();
     } catch (err) {
@@ -27,6 +28,7 @@ export function initSocket(httpServer, corsOrigins) {
   io.on('connection', (socket) => {
     const uid = socket.data.userId;
     socket.join(`user:${uid}`);
+    if (socket.data.role === 'admin') socket.join('admins'); // live admin dashboards (meeting management)
     registerMeetingHandlers(io, socket);
 
     const count = (socketState.online.get(uid) || 0) + 1;

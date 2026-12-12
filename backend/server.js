@@ -5,13 +5,14 @@ import app from './app.js';
 import { initSocket } from './services/socketService.js';
 import { startReminderScheduler } from './services/reminderService.js';
 import { ensureBaseData, ensureAdmin } from './utils/seedData.js';
-import { resetMeetingPresence } from './services/meetingService.js';
+import { resetMeetingPresence, ensureMeetingsForActiveSessions } from './services/meetingService.js';
 
 async function start() {
   await connectDB();
   await ensureBaseData({ withDemo: config.useMemoryDb });
   await ensureAdmin();
   await resetMeetingPresence();
+  await ensureMeetingsForActiveSessions();
 
   const server = http.createServer(app);
   initSocket(server, config.clientUrls);

@@ -6,6 +6,8 @@ import useFetch from '../../hooks/useFetch';
 import useSocketEvent from '../../hooks/useSocketEvent';
 import api, { getErrorMessage } from '../../services/api';
 import { useNotifications } from '../../context/NotificationContext';
+import { useAuth } from '../../context/AuthContext';
+import { notificationTarget } from '../../utils/notificationLink';
 import PageHeader from '../../components/common/PageHeader';
 import Tabs from '../../components/common/Tabs';
 import EmptyState from '../../components/common/EmptyState';
@@ -18,6 +20,7 @@ import { cn, timeAgo } from '../../utils/format';
 export default function Notifications() {
   const navigate = useNavigate();
   const ctx = useNotifications();
+  const { isAdmin } = useAuth();
   const [filter, setFilter] = useState('all');
   const [page, setPage] = useState(1);
   const url = `/notifications?page=${page}&limit=15${filter === 'unread' ? '&unread=true' : ''}`;
@@ -29,13 +32,15 @@ export default function Notifications() {
       await ctx.markRead(n._id);
       setData((d) => ({ ...d, items: d.items.map((x) => (x._id === n._id ? { ...x, isRead: true } : x)) }));
     }
-    if (n.link) navigate(n.link);
+    const target = notificationTarget(n.link, isAdmin);
+    if (target) navigate(target);
   };
 
   const remove = async (n) => {
     try {
       await api.delete(`/notifications/${n._id}`);
-      setData((d) => ({ ...d, items: d.items.filter((x) => x._id !== n._id) }));
+      if (data.items.length === 1 && page > 1) setPage((p) => p - 1);
+      else refresh();
       ctx.reload();
     } catch (err) {
       toast.error(getErrorMessage(err));

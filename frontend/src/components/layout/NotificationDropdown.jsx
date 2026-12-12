@@ -3,6 +3,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Bell, CheckCheck, MessageSquare, Handshake, CalendarClock, Award, Star, Info, Coins, Sparkles, UserCheck, UserX, HeartHandshake, XCircle, RefreshCw, PlayCircle, ShieldAlert, Video, LogIn, LogOut, VideoOff } from 'lucide-react';
 import { useNotifications } from '../../context/NotificationContext';
+import { useAuth } from '../../context/AuthContext';
+import { notificationTarget, notificationsPath } from '../../utils/notificationLink';
 import { cn, timeAgo } from '../../utils/format';
 import EmptyState from '../common/EmptyState';
 
@@ -17,6 +19,7 @@ export const NOTIFICATION_ICONS = {
 
 export default function NotificationDropdown() {
   const { items, unreadCount, markRead, markAllRead, loading } = useNotifications();
+  const { isAdmin } = useAuth();
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   const navigate = useNavigate();
@@ -30,7 +33,8 @@ export default function NotificationDropdown() {
   const openItem = (n) => {
     if (!n.isRead) markRead(n._id);
     setOpen(false);
-    if (n.link) navigate(n.link);
+    const target = notificationTarget(n.link, isAdmin);
+    if (target) navigate(target);
   };
 
   return (
@@ -90,7 +94,7 @@ export default function NotificationDropdown() {
               })
             )}
           </div>
-          <Link to="/notifications" onClick={() => setOpen(false)} className="block border-t border-navy-50 py-2.5 text-center text-sm font-medium text-brand-600 hover:bg-lavender-50">
+          <Link to={notificationsPath(isAdmin)} onClick={() => setOpen(false)} className="block border-t border-navy-50 py-2.5 text-center text-sm font-medium text-brand-600 hover:bg-lavender-50">
             View all notifications
           </Link>
         </motion.div>

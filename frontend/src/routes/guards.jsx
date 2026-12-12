@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { FullPageLoader } from '../components/common/LoadingSpinner';
@@ -27,9 +28,16 @@ export function UserRoute({ children }) {
   return children || <Outlet />;
 }
 
+/**
+ * Login/register pages. People who arrive already signed in are sent to their home. Someone who signs in
+ * on one of these pages is not: the page itself navigates (new members to onboarding, others back to the
+ * page that sent them to log in). Redirecting here too raced that navigation and always won.
+ */
 export function GuestRoute({ children }) {
   const { isAuthenticated, isAdmin, loading } = useAuth();
+  const arrivedSignedIn = useRef(null);
   if (loading) return <FullPageLoader />;
-  if (isAuthenticated) return <Navigate to={isAdmin ? '/admin' : '/dashboard'} replace />;
+  if (arrivedSignedIn.current === null) arrivedSignedIn.current = isAuthenticated;
+  if (isAuthenticated) return arrivedSignedIn.current ? <Navigate to={isAdmin ? '/admin' : '/dashboard'} replace /> : <FullPageLoader />;
   return children || <Outlet />;
 }

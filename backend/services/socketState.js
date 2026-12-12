@@ -9,3 +9,8 @@ export const emitToUser = (userId, event, payload) => {
 };
 
 export const isOnline = (userId) => socketState.online.has(String(userId));
+
+// Admin sockets join the "admins" room on connect (see socketService.js); used for live admin dashboards.
+export const emitToAdmins = (event, payload) => {
+  socketState.io?.to('admins').emit(event, payload);
+};

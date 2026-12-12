@@ -7,7 +7,7 @@ import { Meeting, User, PRIVATE_MEETING_FIELDS, MEETING_STATUS } from '../models
 import asyncHandler from '../utils/asyncHandler.js';
 import ApiError from '../utils/ApiError.js';
 import { getPagination, paginated, escapeRegex, isValidId } from '../utils/helpers.js';
-import { closeMeeting, OPEN_MEETING_STATUS, turnConfigured } from '../services/meetingService.js';
+import { closeMeeting, OPEN_MEETING_STATUS, turnConfigured, ensureMeetingsForActiveSessions } from '../services/meetingService.js';
 
 const populateAdmin = (q) =>
   q.populate([
@@ -31,6 +31,8 @@ const view = (m) => {
 export const listMeetingsAdmin = asyncHandler(async (req, res) => {
   const { status = '', q = '', issues } = req.query;
   const { page, limit, skip } = getPagination(req.query, 15);
+  // Active sessions whose room is missing (started by an older build, or creation failed) must still be listed.
+  await ensureMeetingsForActiveSessions({ minIntervalMs: 30000 });
   const filter = {};
   if (status === 'open') filter.status = { $in: OPEN_MEETING_STATUS };
   else if (MEETING_STATUS.includes(status)) filter.status = status;

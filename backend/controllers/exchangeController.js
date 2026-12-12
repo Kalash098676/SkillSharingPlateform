@@ -24,6 +24,17 @@ async function loadForParticipant(id, userId) {
   return ex;
 }
 
+/**
+ * Apply a status change only if the exchange is still in the status this request checked. Concurrent clicks
+ * (double accept, accept vs cancel) would otherwise both write and run the side effects twice
+ * (e.g. two auto-scheduled first sessions).
+ */
+async function transition(ex, fromStatus, update) {
+  const next = await ExchangeRequest.findOneAndUpdate({ _id: ex._id, status: fromStatus }, update, { returnDocument: 'after', runValidators: true });
+  if (!next) throw ApiError.conflict('This exchange was just updated. Refresh and try again.');
+  return next;
+}
+
 const otherParty = (ex, userId) => (sameId(ex.sender, userId) ? ex.receiver : ex.sender);
 const broadcast = (ex) => [ex.sender, ex.receiver].forEach((u) => emitToUser(u, 'exchange:updated', { id: ex._id, status: ex.status }));
 
@@ -119,13 +130,11 @@ export const getExchange = asyncHandler(async (req, res) => {
 
 // PATCH /api/exchanges/:id/accept
 export const acceptExchange = asyncHandler(async (req, res) => {
-  const ex = await loadForParticipant(req.params.id, req.user._id);
-  if (!sameId(ex.receiver, req.user._id)) throw ApiError.forbidden('Only the receiver can accept this request');
-  if (ex.status !== 'pending') throw ApiError.badRequest(`This request is already ${ex.status}`);
+  const current = await loadForParticipant(req.params.id, req.user._id);
+  if (!sameId(current.receiver, req.user._id)) throw ApiError.forbidden('Only the receiver can accept this request');
+  if (current.status !== 'pending') throw ApiError.badRequest(`This request is already ${current.status}`);
 
-  ex.status = 'accepted';
-  ex.respondedAt = new Date();
-  await ex.save();
+  const ex = await transition(current, 'pending', { status: 'accepted', respondedAt: new Date() });
   await recordUserStatusChange(ex, 'pending', req.user._id, 'Accepted by receiver');
 
   // Chat becomes available once a request is accepted.
@@ -148,12 +157,10 @@ export const acceptExchange = asyncHandler(async (req, res) => {
 
 // PATCH /api/exchanges/:id/reject
 export const rejectExchange = asyncHandler(async (req, res) => {
-  const ex = await loadForParticipant(req.params.id, req.user._id);
-  if (!sameId(ex.receiver, req.user._id)) throw ApiError.forbidden('Only the receiver can reject this request');
-  if (ex.status !== 'pending') throw ApiError.badRequest(`This request is already ${ex.status}`);
-  ex.status = 'rejected';
-  ex.respondedAt = new Date();
-  await ex.save();
+  const current = await loadForParticipant(req.params.id, req.user._id);
+  if (!sameId(current.receiver, req.user._id)) throw ApiError.forbidden('Only the receiver can reject this request');
+  if (current.status !== 'pending') throw ApiError.badRequest(`This request is already ${current.status}`);
+  const ex = await transition(current, 'pending', { status: 'rejected', respondedAt: new Date() });
   await recordUserStatusChange(ex, 'pending', req.user._id, 'Declined by receiver');
   await onExchangeEnded(ex, 'rejected', req.user, 'user', 'Exchange request declined');
   await notify(ex.sender, {
@@ -168,14 +175,12 @@ export const rejectExchange = asyncHandler(async (req, res) => {
 
 // PATCH /api/exchanges/:id/cancel — sender cancels a pending request, or either party ends an active exchange
 export const cancelExchange = asyncHandler(async (req, res) => {
-  const ex = await loadForParticipant(req.params.id, req.user._id);
-  if (ex.status === 'pending' && !sameId(ex.sender, req.user._id)) throw ApiError.forbidden('Only the sender can cancel a pending request');
-  if (!['pending', 'accepted'].includes(ex.status)) throw ApiError.badRequest(`This exchange is already ${ex.status}`);
+  const current = await loadForParticipant(req.params.id, req.user._id);
+  if (current.status === 'pending' && !sameId(current.sender, req.user._id)) throw ApiError.forbidden('Only the sender can cancel a pending request');
+  if (!['pending', 'accepted'].includes(current.status)) throw ApiError.badRequest(`This exchange is already ${current.status}`);
 
-  const previousStatus = ex.status;
-  ex.status = 'cancelled';
-  ex.cancelledBy = req.user._id;
-  await ex.save();
+  const previousStatus = current.status;
+  const ex = await transition(current, previousStatus, { status: 'cancelled', cancelledBy: req.user._id });
   await recordUserStatusChange(ex, previousStatus, req.user._id, previousStatus === 'pending' ? 'Request withdrawn by sender' : 'Exchange ended by a participant');
   await onExchangeEnded(ex, 'cancelled', req.user, 'user', previousStatus === 'pending' ? 'Exchange request withdrawn' : `Exchange ended by ${req.user.name}`);
   await Session.updateMany(

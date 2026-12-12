@@ -29,7 +29,7 @@ export default function AdminOverview() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <section className="card p-5">
+        <section className="card min-w-0 p-5">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="section-title flex items-center gap-2"><UserPlus size={16} /> Newest members</h2>
             <Link to="/admin/users" className="btn-ghost btn-sm">All users</Link>
@@ -51,7 +51,7 @@ export default function AdminOverview() {
           )}
         </section>
 
-        <section className="card p-5">
+        <section className="card min-w-0 p-5">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="section-title flex items-center gap-2"><Flag size={16} /> Pending reports</h2>
             <Link to="/admin/reports" className="btn-ghost btn-sm">Review</Link>

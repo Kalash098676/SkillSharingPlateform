@@ -8,3 +8,8 @@ backend/private_uploads/
 *.log
 .DS_Store
 .vscode/
+
+# Playwright artefacts
+tests/e2e/test-results/
+tests/e2e/playwright-report/
+tests/e2e/screens/

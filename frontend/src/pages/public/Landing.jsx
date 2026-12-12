@@ -131,7 +131,7 @@ export default function Landing() {
         <div className="mt-14 grid gap-5 sm:grid-cols-2 lg:grid-cols-5">
           {STEPS.map((s, i) => (
             <div key={s.title} className="card-hover relative p-6">
-              <span className="absolute right-5 top-4 font-display text-4xl font-extrabold text-lavender-200">{i + 1}</span>
+              <span aria-hidden="true" className="absolute right-5 top-4 font-display text-4xl font-extrabold text-lavender-200">{i + 1}</span>
               <span className="grid h-12 w-12 place-items-center rounded-2xl bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-lift"><s.icon size={22} /></span>
               <h3 className="mt-5 font-semibold text-navy-900">{s.title}</h3>
               <p className="mt-1.5 text-sm text-navy-500">{s.text}</p>

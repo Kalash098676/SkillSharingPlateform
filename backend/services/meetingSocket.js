@@ -10,7 +10,7 @@ import crypto from 'crypto';
 import { Meeting, Session } from '../models/index.js';
 import { notify } from './notificationService.js';
 import {
-  ROOM_ID_PATTERN, roomChannel, getRoom, peekRoom, recordPresence, accessError, pruneIdleRooms, meetingPath, OPEN_MEETING_STATUS,
+  ROOM_ID_PATTERN, roomChannel, getRoom, peekRoom, recordPresence, accessError, pruneIdleRooms, meetingPath, OPEN_MEETING_STATUS, announceToAdmins,
 } from './meetingService.js';
 
 const MAX_CHAT = 200;
@@ -239,10 +239,12 @@ export function registerMeetingHandlers(io, socket) {
   socket.on('meeting:issue', async ({ roomId, type, detail } = {}) => {
     if (!inRoom(roomId) || !ISSUE_TYPES.includes(type)) return;
     if (!allow('issue', 5, 60000)) return;
-    await Meeting.updateOne(
+    const flagged = await Meeting.findOneAndUpdate(
       { roomId },
-      { $push: { issues: { $each: [{ type, detail: String(detail || '').slice(0, 300), user: uid, at: new Date() }], $slice: -50 } } }
-    ).catch(() => {});
+      { $push: { issues: { $each: [{ type, detail: String(detail || '').slice(0, 300), user: uid, at: new Date() }], $slice: -50 } } },
+      { projection: { _id: 1, session: 1, status: 1 } }
+    ).catch(() => null);
+    if (flagged) announceToAdmins(flagged);
   });
 
   socket.on('disconnect', () => {
