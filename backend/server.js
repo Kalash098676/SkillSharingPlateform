@@ -4,11 +4,14 @@ import { connectDB, disconnectDB } from './config/db.js';
 import app from './app.js';
 import { initSocket } from './services/socketService.js';
 import { startReminderScheduler } from './services/reminderService.js';
-import { ensureBaseData } from './utils/seedData.js';
+import { ensureBaseData, ensureAdmin } from './utils/seedData.js';
+import { resetMeetingPresence } from './services/meetingService.js';
 
 async function start() {
   await connectDB();
   await ensureBaseData({ withDemo: config.useMemoryDb });
+  await ensureAdmin();
+  await resetMeetingPresence();
 
   const server = http.createServer(app);
   initSocket(server, config.clientUrls);

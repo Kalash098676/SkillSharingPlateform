@@ -12,7 +12,8 @@ const sessionSchema = new mongoose.Schema(
     scheduledDate: { type: Date, required: true }, // start date-time
     duration: { type: Number, required: true, min: 15, max: 240 }, // minutes
     endDate: { type: Date, required: true },
-    meetingLink: { type: String, default: '' },
+    meetingLink: { type: String, default: '' }, // optional external link entered by members
+    meeting: { type: mongoose.Schema.Types.ObjectId, ref: 'Meeting' }, // built-in study room, created when the session starts
     status: { type: String, enum: SESSION_STATUS, default: 'proposed' },
     proposedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     cancelledBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
@@ -38,6 +39,8 @@ const sessionSchema = new mongoose.Schema(
       },
     ],
     reminderSent: { type: Boolean, default: false },
+    // Booked by the system when the match was confirmed (see services/autoScheduleService.js).
+    autoScheduled: { type: Boolean, default: false },
   },
   { timestamps: true }
 );

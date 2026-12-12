@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Bell, CheckCheck, MessageSquare, Handshake, CalendarClock, Award, Star, Info, Coins, Sparkles, UserCheck, UserX, HeartHandshake, XCircle, RefreshCw, PlayCircle, ShieldAlert } from 'lucide-react';
+import { Bell, CheckCheck, MessageSquare, Handshake, CalendarClock, Award, Star, Info, Coins, Sparkles, UserCheck, UserX, HeartHandshake, XCircle, RefreshCw, PlayCircle, ShieldAlert, Video, LogIn, LogOut, VideoOff } from 'lucide-react';
 import { useNotifications } from '../../context/NotificationContext';
 import { cn, timeAgo } from '../../utils/format';
 import EmptyState from '../common/EmptyState';
@@ -12,6 +12,7 @@ export const NOTIFICATION_ICONS = {
   session_reminder: CalendarClock, session_completed: CalendarClock, badge: Award, review: Star, points: Coins, system: Info,
   match_recommended: Sparkles, match_accepted: UserCheck, match_rejected: UserX, match_confirmed: HeartHandshake,
   match_cancelled: XCircle, match_status_changed: RefreshCw, session_started: PlayCircle, admin_message: ShieldAlert,
+  meeting_ready: Video, meeting_joined: LogIn, meeting_left: LogOut, meeting_cancelled: VideoOff, session_auto_scheduled: CalendarClock,
 };
 
 export default function NotificationDropdown() {

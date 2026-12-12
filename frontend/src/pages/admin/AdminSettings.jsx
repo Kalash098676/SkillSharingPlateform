@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Save, Settings2 } from 'lucide-react';
+import { Save, Settings2, Sparkles, CalendarClock } from 'lucide-react';
 import useFetch from '../../hooks/useFetch';
 import api, { getErrorMessage } from '../../services/api';
 import PageHeader from '../../components/common/PageHeader';
@@ -36,6 +36,8 @@ export default function AdminSettings() {
         maxPendingRequests: max,
         matchExpiryDays: expiry,
         matchMinScore: minScore,
+        matchAlgorithm: form.matchAlgorithm,
+        autoScheduleFirstSession: form.autoScheduleFirstSession,
       });
       setForm(res.settings);
       toast.success('Settings saved');
@@ -88,6 +90,43 @@ export default function AdminSettings() {
               <input type="number" min={0} max={100} className="input" value={form.matchMinScore ?? 45} onChange={(e) => setForm({ ...form, matchMinScore: e.target.value })} />
             </FormField>
           </div>
+          <div className="space-y-3 border-t border-navy-100 pt-5">
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-navy-900"><Sparkles size={15} className="text-brand-600" /> Matching algorithm</h3>
+            <p className="text-xs text-navy-400">Scores new matches from now on. Existing matches keep the algorithm and score they were created with.</p>
+            <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Matching algorithm">
+              {(data.matchAlgorithms || []).map((a) => {
+                const on = (form.matchAlgorithm || 'rule-based-v2') === a.id;
+                return (
+                  <button key={a.id} type="button" role="radio" aria-checked={on} onClick={() => setForm({ ...form, matchAlgorithm: a.id })}
+                    className={`rounded-xl border p-4 text-left transition ${on ? 'border-brand-400 bg-lavender-50 ring-2 ring-brand-100' : 'border-navy-100 hover:border-brand-200'}`}>
+                    <span className="flex items-center justify-between">
+                      <span className="text-sm font-semibold text-navy-900">{a.label}</span>
+                      {on && <span className="chip bg-brand-600 text-white">Active</span>}
+                    </span>
+                    <span className="mt-1 block text-xs text-navy-500">{a.description}</span>
+                    <span className="mt-2 flex flex-wrap gap-1">
+                      {Object.entries(a.weights).map(([k, v]) => <span key={k} className="rounded-md bg-navy-50 px-1.5 py-0.5 text-[10px] text-navy-500">{k.replace(/([A-Z])/g, ' $1').toLowerCase()} {v}</span>)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <label className="flex items-center justify-between gap-4 rounded-xl border border-navy-50 p-4">
+            <span>
+              <span className="flex items-center gap-1.5 text-sm font-medium"><CalendarClock size={15} className="text-brand-600" /> Auto-schedule the first session</span>
+              <span className="text-xs text-navy-400">When a match is confirmed, book a 60-minute session at the earliest time both members are available (24h+ ahead). Members can reschedule.</span>
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={form.autoScheduleFirstSession !== false}
+              onClick={() => setForm({ ...form, autoScheduleFirstSession: form.autoScheduleFirstSession === false })}
+              className={`relative h-6 w-11 shrink-0 rounded-full transition ${form.autoScheduleFirstSession !== false ? 'bg-brand-600' : 'bg-navy-200'}`}
+            >
+              <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-surface shadow transition ${form.autoScheduleFirstSession !== false ? 'left-[22px]' : 'left-0.5'}`} />
+            </button>
+          </label>
           <div className="flex justify-end"><button className="btn-primary" disabled={busy}><Save size={16} /> {busy ? 'Saving…' : 'Save settings'}</button></div>
         </form>
       )}

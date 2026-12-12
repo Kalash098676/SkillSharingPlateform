@@ -3,7 +3,7 @@ import { Match, User, Skill, UserSkill, Session, MATCH_STATUS } from '../models/
 import asyncHandler from '../utils/asyncHandler.js';
 import ApiError from '../utils/ApiError.js';
 import { getPagination, paginated, escapeRegex } from '../utils/helpers.js';
-import { WEIGHTS } from '../services/matchingService.js';
+import { weightsFor } from '../services/matchingService.js';
 import { populateMatch, adminChangeMatchStatus, adminNotifyMembers, MATCH_LABEL } from '../services/matchService.js';
 import { ADMIN_MATCH_TRANSITIONS } from '../models/index.js';
 
@@ -96,7 +96,7 @@ export const getMatchAdmin = asyncHandler(async (req, res) => {
     success: true,
     match: { ...m, statusLabel: MATCH_LABEL[m.status], user1Skills: skills.get(String(m.user1._id)), user2Skills: skills.get(String(m.user2._id)), sessions },
     allowedTransitions: ADMIN_MATCH_TRANSITIONS[m.status] || [],
-    weights: WEIGHTS,
+    weights: weightsFor(m.algorithm),
   });
 });
 

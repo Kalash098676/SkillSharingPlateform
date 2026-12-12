@@ -12,6 +12,7 @@ import gamificationRoutes from './gamificationRoutes.js';
 import reportRoutes from './reportRoutes.js';
 import publicRoutes from './publicRoutes.js';
 import adminRoutes from './adminRoutes.js';
+import meetingRoutes from './meetingRoutes.js';
 
 const router = Router();
 router.get('/health', (_req, res) => res.json({ success: true, status: 'ok', time: new Date().toISOString() }));
@@ -22,6 +23,7 @@ router.use('/matches', matchRoutes);
 router.use('/exchanges', exchangeRoutes);
 router.use('/conversations', chatRoutes);
 router.use('/sessions', sessionRoutes);
+router.use('/meetings', meetingRoutes);
 router.use('/notifications', notificationRoutes);
 router.use('/reviews', reviewRoutes);
 router.use('/', gamificationRoutes); // /leaderboard, /badges

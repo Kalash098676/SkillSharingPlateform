@@ -7,6 +7,8 @@ import { awardPoints, evaluateBadges, recordActivity, POINTS } from '../services
 import { emitToUser } from '../services/socketState.js';
 import { recordUserStatusChange } from '../services/exchangeStatusService.js';
 import { onExchangeCreated, onExchangeAccepted, onExchangeEnded } from '../services/matchService.js';
+import { closeMeetingsForExchange } from '../services/meetingService.js';
+import { autoScheduleFirstSession } from '../services/autoScheduleService.js';
 
 const populateExchange = (q) =>
   q.populate([
@@ -131,6 +133,7 @@ export const acceptExchange = asyncHandler(async (req, res) => {
   const conversation = await Conversation.openForPair(pairKey, [ex.sender, ex.receiver], ex._id);
   // Both members have now consented: confirm (or record) the match for this pair.
   await onExchangeAccepted(ex, req.user);
+  await autoScheduleFirstSession(ex._id, req.user);
 
   await populateExchange(ex);
   await notify(ex.sender._id, {
@@ -179,6 +182,7 @@ export const cancelExchange = asyncHandler(async (req, res) => {
     { exchangeRequest: ex._id, status: { $in: ['proposed', 'scheduled'] } },
     { status: 'cancelled', cancelledBy: req.user._id }
   );
+  await closeMeetingsForExchange(ex._id, 'The exchange was ended');
   await notify(otherParty(ex, req.user._id), {
     type: 'exchange_cancelled',
     title: `${req.user.name} cancelled an exchange`,

@@ -15,4 +15,5 @@ export { default as UserBadge } from './UserBadge.js';
 export { default as Report } from './Report.js';
 export { default as PointTransaction } from './PointTransaction.js';
 export { default as Setting } from './Setting.js';
+export { default as Meeting, PRIVATE_MEETING_FIELDS } from './Meeting.js';
 export * from './constants.js';

@@ -6,6 +6,7 @@ import { notify } from '../services/notificationService.js';
 import { awardPoints, recordActivity, evaluateBadges, POINTS } from '../services/gamificationService.js';
 import { emitToUser } from '../services/socketState.js';
 import { onSessionScheduled, onSessionStarted } from '../services/matchService.js';
+import { ensureMeetingForSession, closeMeeting, meetingPath } from '../services/meetingService.js';
 
 const populateSession = (q) =>
   q.populate([
@@ -13,6 +14,7 @@ const populateSession = (q) =>
     { path: 'notes.author feedback.user', select: 'name profileImage' },
     { path: 'skill', select: 'name' },
     { path: 'exchangeRequest', select: 'status' },
+    { path: 'meeting', select: 'roomId meetingUrl status liveAt endedAt participantState.user participantState.inRoom participantState.firstJoinedAt' },
   ]);
 
 const fmt = (d) => new Date(d).toUTCString().replace(' GMT', ' UTC');
@@ -189,6 +191,7 @@ export const cancelSession = asyncHandler(async (req, res) => {
   s.status = 'cancelled';
   s.cancelledBy = req.user._id;
   await s.save();
+  if (s.meeting) await closeMeeting(s.meeting, 'cancelled', { reason: 'Session cancelled', by: req.user._id });
   await notify(otherOf(s, req.user._id), {
     type: 'session_updated',
     title: `${req.user.name} cancelled a session`,
@@ -222,12 +225,15 @@ export const startSession = asyncHandler(async (req, res) => {
   );
   if (!started) throw ApiError.conflict('This session was just started by the other participant');
   await onSessionStarted(started, req.user);
+  // The session is now Active: create its private study room (idempotent) and notify both participants.
+  const { meeting } = await ensureMeetingForSession(started);
+  if (meeting) started.meeting = meeting._id;
   await populateSession(started);
   await notify(otherOf(started, req.user._id)._id, {
     type: 'session_started',
     title: `${req.user.name} started “${started.title}”`,
-    message: started.meetingLink ? `Join now: ${started.meetingLink}` : 'Your session is live.',
-    link: '/sessions',
+    message: 'Your session is live. Join the study meeting room.',
+    link: meeting ? meetingPath(meeting.roomId) : '/sessions',
   });
   broadcast(started);
   res.json({ success: true, session: started });
@@ -298,6 +304,7 @@ export const completeSession = asyncHandler(async (req, res) => {
     const current = await populateSession(Session.findById(s._id));
     return res.json({ success: true, session: current, completed: current.status === 'completed' });
   }
+  await closeMeeting(done.meeting, 'completed', { reason: 'Session completed' });
   await awardPoints(done.teacher, POINTS.SESSION_TAUGHT, 'session_taught', `session:${done._id}:teach`);
   await awardPoints(done.learner, POINTS.SESSION_LEARNED, 'session_learned', `session:${done._id}:learn`);
   for (const u of [done.teacher, done.learner]) {

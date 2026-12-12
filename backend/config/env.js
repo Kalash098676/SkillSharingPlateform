@@ -30,6 +30,21 @@ const config = {
     apiKey: process.env.CLOUDINARY_API_KEY,
     apiSecret: process.env.CLOUDINARY_API_SECRET,
   },
+  // Live study meetings (WebRTC). TURN credentials stay on the server and are handed only to
+  // authenticated meeting participants, as short-lived credentials when TURN_SECRET is set.
+  meeting: {
+    // Base URL used to build meeting links; defaults to the first CLIENT_URL.
+    baseUrl: (process.env.MEETING_BASE_URL || (process.env.CLIENT_URL || 'http://localhost:5173').split(',')[0]).trim().replace(/\/$/, ''),
+    stunUrls: (process.env.STUN_URLS || 'stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302').split(',').map((s) => s.trim()).filter(Boolean),
+    turnUrls: (process.env.TURN_URLS || '').split(',').map((s) => s.trim()).filter(Boolean),
+    turnSecret: process.env.TURN_SECRET || '', // coturn "use-auth-secret" / static-auth-secret (preferred)
+    turnUsername: process.env.TURN_USERNAME || '', // or static long-term credentials
+    turnCredential: process.env.TURN_CREDENTIAL || '',
+    turnTtlSeconds: Number(process.env.TURN_TTL_SECONDS) || 4 * 3600,
+    maxFileMb: Number(process.env.MEETING_MAX_FILE_MB) || 10,
+  },
+  // Timezone assumed for members whose browser timezone isn't known yet (auto-scheduling).
+  defaultTimezone: process.env.DEFAULT_TIMEZONE || 'UTC',
   smtp: {
     host: process.env.SMTP_HOST,
     port: Number(process.env.SMTP_PORT) || 587,

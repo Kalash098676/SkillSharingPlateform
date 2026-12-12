@@ -8,6 +8,7 @@ import { socketState, emitToUser } from '../services/socketState.js';
 import { notify } from '../services/notificationService.js';
 import { recalcRating } from './reviewController.js';
 import { getUserStats } from '../services/gamificationService.js';
+import { algorithmList } from '../services/matchingService.js';
 import { adminChangeExchangeStatus, getExchangeWithHistory, STATUS_LABEL } from '../services/exchangeStatusService.js';
 
 const slugify = (s) => s.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
@@ -244,7 +245,7 @@ export const listSessionsAdmin = asyncHandler(async (req, res) => {
   const { page, limit, skip } = getPagination(req.query, 15);
   const filter = status ? { status } : {};
   const [items, total] = await Promise.all([
-    Session.find(filter).populate('teacher learner', 'name profileImage').populate('skill', 'name').sort({ scheduledDate: -1 }).skip(skip).limit(limit).lean(),
+    Session.find(filter).populate('teacher learner', 'name profileImage').populate('skill', 'name').populate('meeting', 'roomId status').sort({ scheduledDate: -1 }).skip(skip).limit(limit).lean(),
     Session.countDocuments(filter),
   ]);
   res.json({ success: true, ...paginated(items, total, { page, limit }) });
@@ -388,16 +389,16 @@ export const analytics = asyncHandler(async (req, res) => {
 
 // ---- Settings ----
 export const getSettings = asyncHandler(async (_req, res) => {
-  res.json({ success: true, settings: await Setting.get() });
+  res.json({ success: true, settings: await Setting.get(), matchAlgorithms: algorithmList() });
 });
 
 export const updateSettings = asyncHandler(async (req, res) => {
   const settings = await Setting.get();
-  Object.assign(settings, pick(req.body, ['allowRegistrations', 'announcement', 'reminderLeadMinutes', 'maxPendingRequests', 'matchExpiryDays', 'matchMinScore']));
+  Object.assign(settings, pick(req.body, ['allowRegistrations', 'announcement', 'reminderLeadMinutes', 'maxPendingRequests', 'matchExpiryDays', 'matchMinScore', 'matchAlgorithm', 'autoScheduleFirstSession']));
   if (req.body.theme) {
     const theme = pick(req.body.theme, ['primary', 'secondary', 'accent', 'background', 'card', 'darkBackground', 'darkCard']);
     for (const [k, v] of Object.entries(theme)) settings.set(`theme.${k}`, String(v).toUpperCase());
   }
   await settings.save();
-  res.json({ success: true, settings });
+  res.json({ success: true, settings, matchAlgorithms: algorithmList() });
 });

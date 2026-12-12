@@ -144,6 +144,10 @@ export async function adminChangeExchangeStatus({ exchangeId, newStatus, reason,
   });
 
   // ---- after commit ----
+  if (previousStatus === 'accepted' && ['cancelled', 'rejected'].includes(newStatus)) {
+    const { closeMeetingsForExchange } = await import('./meetingService.js');
+    await closeMeetingsForExchange(ex._id, `Admin: ${reason}`);
+  }
   if (newStatus === 'completed') {
     // Same refKey as the member flow, so an exchange can never pay out twice (even if reopened and re-completed).
     for (const uid of [ex.sender, ex.receiver]) {
@@ -154,7 +158,11 @@ export async function adminChangeExchangeStatus({ exchangeId, newStatus, reason,
 
   // Keep the pair's match in step with the admin decision (recorded as an admin action there too).
   const { onExchangeAccepted, onExchangeEnded } = await import('./matchService.js');
-  if (newStatus === 'accepted') await onExchangeAccepted(ex, admin, { viaAdmin: true, reason });
+  if (newStatus === 'accepted') {
+    await onExchangeAccepted(ex, admin, { viaAdmin: true, reason });
+    const { autoScheduleFirstSession } = await import('./autoScheduleService.js');
+    await autoScheduleFirstSession(ex._id, admin);
+  }
   else if (['completed', 'cancelled', 'rejected'].includes(newStatus)) await onExchangeEnded(ex, newStatus, admin, 'admin', `Admin: ${reason}`);
 
   const updated = await populateExchange(ExchangeRequest.findById(ex._id));

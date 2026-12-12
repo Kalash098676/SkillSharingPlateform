@@ -36,6 +36,16 @@ export function AuthProvider({ children }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Keep the member's timezone in sync with the browser, so availability slots map to real times
+  // (used to auto-schedule the first session after a match).
+  useEffect(() => {
+    if (!user?._id || user.role === 'admin') return;
+    let tz;
+    try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return; }
+    if (!tz || tz === user.timezone) return;
+    api.patch('/users/me/timezone', { timezone: tz }).then(() => setUser((u) => (u ? { ...u, timezone: tz } : u))).catch(() => {});
+  }, [user?._id, user?.timezone, user?.role]);
+
   useEffect(() => {
     const onLogout = (e) => {
       clearSession();

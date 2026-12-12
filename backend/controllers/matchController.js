@@ -3,7 +3,7 @@ import asyncHandler from '../utils/asyncHandler.js';
 import ApiError from '../utils/ApiError.js';
 import { sameId, isValidId } from '../utils/helpers.js';
 import { isOnline } from '../services/socketState.js';
-import { WEIGHTS } from '../services/matchingService.js';
+import { weightsFor, getActiveScorer } from '../services/matchingService.js';
 import {
   generateMatchesFor, respondToMatch, withdrawMatch, requestCancellation, respondToCancellation,
   populateMatch, sideOf, MATCH_LABEL,
@@ -63,6 +63,7 @@ export function viewFor(m, uid, extra = {}) {
     status: m.status,
     statusLabel: MATCH_LABEL[m.status],
     compatibilityScore: m.compatibilityScore,
+    algorithm: m.algorithm || 'rule-based-v2',
     breakdown: m.breakdown,
     reasons: m.reasons,
     createdAt: m.createdAt,
@@ -128,7 +129,7 @@ export const listMatches = asyncHandler(async (req, res) => {
   const limit = Math.min(Math.max(Number(req.query.limit) || 12, 1), 50);
   const total = views.length;
   const items = await attachSkills(views.slice((page - 1) * limit, page * limit));
-  res.json({ success: true, tab, counts: Object.fromEntries(counts), weights: WEIGHTS, items, pagination: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) } });
+  res.json({ success: true, tab, counts: Object.fromEntries(counts), weights: (await getActiveScorer()).weights, items, pagination: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) } });
 });
 
 // POST /api/matches/generate — "Find more matches"
@@ -146,13 +147,13 @@ export const getMatch = asyncHandler(async (req, res) => {
   const [sessions, conversation] = await Promise.all([
     m.exchangeRequest
       ? Session.find({ exchangeRequest: m.exchangeRequest._id })
-        .populate([{ path: 'teacher learner proposedBy startedBy', select: 'name profileImage' }, { path: 'skill', select: 'name' }, { path: 'notes.author feedback.user', select: 'name profileImage' }])
+        .populate([{ path: 'teacher learner proposedBy startedBy', select: 'name profileImage' }, { path: 'skill', select: 'name' }, { path: 'notes.author feedback.user', select: 'name profileImage' }, { path: 'meeting', select: 'roomId status participantState.user participantState.inRoom' }])
         .sort({ scheduledDate: 1 })
         .lean()
       : [],
     Conversation.findOne({ pairKey: pairKeyOf(m.user1._id, m.user2._id) }).select('_id').lean(),
   ]);
-  const [view] = await attachSkills([viewFor(m, req.user._id, { history: m.statusHistory, sessions, conversationId: conversation?._id || null, weights: WEIGHTS })]);
+  const [view] = await attachSkills([viewFor(m, req.user._id, { history: m.statusHistory, sessions, conversationId: conversation?._id || null, weights: weightsFor(m.algorithm) })]);
   res.json({ success: true, match: view });
 });
 

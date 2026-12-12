@@ -173,7 +173,7 @@ export default function Profile() {
 
           <div className="card space-y-5 p-6 lg:col-span-2">
             <h2 className="section-title">Availability & learning style</h2>
-            <FormField label="When are you usually available?">
+            <FormField label="When are you usually available?" hint={`Mornings 9–12, afternoons 1–5, evenings 6–9 in your timezone (${Intl.DateTimeFormat().resolvedOptions().timeZone}). Your first session with a new match is booked automatically in a slot you share.`}>
               <ToggleChips options={AVAILABILITY} value={form.availability} onChange={set('availability')} />
             </FormField>
             <FormField label="Learning mode" hint="Used to match you with people who can meet the same way.">

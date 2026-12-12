@@ -5,6 +5,7 @@ import { protect, adminOnly } from '../middleware/auth.js';
 import validate from '../middleware/validate.js';
 import { EXCHANGE_STATUS, MATCH_STATUS } from '../models/index.js';
 import * as m from '../controllers/adminMatchController.js';
+import * as mt from '../controllers/adminMeetingController.js';
 
 const router = Router();
 // Every admin endpoint is authorized on the server from the DB-loaded role.
@@ -40,6 +41,17 @@ router.patch(
   c.updateExchangeStatusAdmin
 );
 router.get('/sessions', c.listSessionsAdmin);
+
+// ---- Meeting management (metadata only; never chat, notes or files) ----
+router.get('/meetings', mt.listMeetingsAdmin);
+router.get('/meetings/:id', id, mt.getMeetingAdmin);
+router.patch(
+  '/meetings/:id/cancel',
+  id,
+  [body('reason').isString().withMessage('A reason is required').trim().isLength({ min: 5, max: 300 }).withMessage('Reason must be 5–300 characters')],
+  validate,
+  mt.cancelMeetingAdmin
+);
 
 router.get('/reports', c.listReports);
 router.patch(
@@ -93,6 +105,8 @@ router.put(
     body('maxPendingRequests').optional().isInt({ min: 1, max: 200 }).toInt(),
     body('matchExpiryDays').optional().isInt({ min: 1, max: 90 }).toInt(),
     body('matchMinScore').optional().isInt({ min: 0, max: 100 }).toInt(),
+    body('matchAlgorithm').optional().isIn(['rule-based-v2', 'skill-first', 'schedule-first', 'related-skills']).withMessage('Unknown matching algorithm'),
+    body('autoScheduleFirstSession').optional().isBoolean().toBoolean(),
     body('theme').optional().isObject(),
     ...['primary', 'secondary', 'accent', 'background', 'card', 'darkBackground', 'darkCard'].map((k) =>
       body(`theme.${k}`).optional().matches(/^#[0-9a-fA-F]{6}$/).withMessage(`${k} must be a hex colour like #5145CD`)

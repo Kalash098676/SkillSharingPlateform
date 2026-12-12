@@ -127,6 +127,24 @@ export const updateMe = asyncHandler(async (req, res) => {
   res.json({ success: true, user });
 });
 
+export const isValidTimezone = (tz) => {
+  if (typeof tz !== 'string' || !tz || tz.length > 64) return false;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+// PATCH /api/users/me/timezone { timezone } — synced silently from the browser
+export const updateTimezone = asyncHandler(async (req, res) => {
+  const { timezone } = req.body;
+  if (!isValidTimezone(timezone)) throw ApiError.badRequest('Invalid timezone');
+  await User.updateOne({ _id: req.user._id }, { timezone });
+  res.json({ success: true, timezone });
+});
+
 // PUT /api/users/me/avatar
 export const updateAvatar = asyncHandler(async (req, res) => {
   if (!req.file) throw ApiError.badRequest('Please choose an image to upload');
@@ -238,8 +256,16 @@ export const getDashboard = asyncHandler(async (req, res) => {
         .limit(5)
         .lean(),
       ExchangeRequest.countDocuments({ ...participant, status: 'accepted' }),
-      Session.find({ $or: [{ teacher: uid }, { learner: uid }], status: { $in: ['scheduled', 'proposed'] }, endDate: { $gte: now } })
+      Session.find({
+        $and: [
+          { $or: [{ teacher: uid }, { learner: uid }] },
+          { status: { $in: ['scheduled', 'proposed'] } },
+          // Active (started) sessions stay on the dashboard until completed, so the Join Meeting button is always reachable.
+          { $or: [{ endDate: { $gte: now } }, { status: 'scheduled', startedAt: { $exists: true } }] },
+        ],
+      })
         .populate('teacher learner', 'name profileImage')
+        .populate('meeting', 'roomId status')
         .populate('skill', 'name')
         .sort({ scheduledDate: 1 })
         .limit(5)

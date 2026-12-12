@@ -13,6 +13,10 @@ const settingSchema = new mongoose.Schema(
     // Matching
     matchExpiryDays: { type: Number, default: 14, min: 1, max: 90 },
     matchMinScore: { type: Number, default: 45, min: 0, max: 100 },
+    // Which matching algorithm scores new matches (see services/matchingService.js ALGORITHMS).
+    matchAlgorithm: { type: String, enum: ['rule-based-v2', 'skill-first', 'schedule-first', 'related-skills'], default: 'rule-based-v2' },
+    // Book the first study session automatically as soon as a match is confirmed.
+    autoScheduleFirstSession: { type: Boolean, default: true },
     // Global theme (members can still pick light/dark and a personal accent)
     theme: {
       primary: { type: String, match: hex, default: '#5145CD' },

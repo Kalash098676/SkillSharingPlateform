@@ -4,6 +4,7 @@ dist/
 .env.local
 backend/uploads/*
 !backend/uploads/.gitkeep
+backend/private_uploads/
 *.log
 .DS_Store
 .vscode/

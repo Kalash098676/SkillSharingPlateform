@@ -30,6 +30,7 @@ export default function Sessions() {
   const exchanges = useFetch('/exchanges?box=active&limit=50');
   const [scheduleOpen, setScheduleOpen] = useState(false);
   useSocketEvent('session:updated', () => refresh());
+  useSocketEvent('meeting:updated', () => refresh());
   const { actionsFor, modals } = useSessionActions({ onChanged: () => refresh() });
 
   const counts = data?.counts || {};

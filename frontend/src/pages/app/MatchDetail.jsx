@@ -61,6 +61,7 @@ export default function MatchDetail() {
 
   useSocketEvent('match:updated', (p) => { if (!p?.id || String(p.id) === id) refresh(); });
   useSocketEvent('session:updated', () => refresh());
+  useSocketEvent('meeting:updated', () => refresh());
 
   const m = data?.match;
   const exchangeForModal = useMemo(() => {

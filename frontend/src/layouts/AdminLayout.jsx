@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Outlet } from 'react-router-dom';
-import { LayoutDashboard, Users, BookOpen, Handshake, CalendarDays, Flag, Star, BarChart3, Settings, ShieldCheck, Sparkles } from 'lucide-react';
+import { LayoutDashboard, Users, BookOpen, Handshake, CalendarDays, Flag, Star, BarChart3, Settings, ShieldCheck, Sparkles, Video } from 'lucide-react';
 import Sidebar from '../components/layout/Sidebar';
 import Topbar from '../components/layout/Topbar';
 import PageTransition from '../components/common/PageTransition';
@@ -12,6 +12,7 @@ const ITEMS = [
   { to: '/admin/matches', label: 'Match Management', icon: Sparkles },
   { to: '/admin/exchanges', label: 'Exchanges', icon: Handshake },
   { to: '/admin/sessions', label: 'Sessions', icon: CalendarDays },
+  { to: '/admin/meetings', label: 'Meeting Management', icon: Video },
   { to: '/admin/reports', label: 'Reports', icon: Flag },
   { to: '/admin/reviews', label: 'Reviews', icon: Star },
   { to: '/admin/analytics', label: 'Analytics', icon: BarChart3 },

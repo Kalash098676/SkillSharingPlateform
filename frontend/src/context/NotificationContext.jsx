@@ -40,7 +40,10 @@ export function NotificationProvider({ children }) {
     if (!replaced) setUnreadCount((c) => c + 1);
     // Don't toast chat messages for the conversation the user is looking at.
     if (n.type === 'message' && location.pathname === n.link) return;
-    toast(n.title, { icon: n.type === 'badge' ? '🏅' : n.type === 'message' ? '💬' : '🔔' });
+    // Inside a meeting room, the room shows its own join/leave toasts.
+    if (['meeting_joined', 'meeting_left'].includes(n.type) && location.pathname === n.link) return;
+    const icon = n.type === 'badge' ? '🏅' : n.type === 'message' ? '💬' : n.type.startsWith('meeting_') || n.type === 'session_started' ? '🎥' : '🔔';
+    toast(n.title, { icon, id: n.type.startsWith('meeting_') ? `${n.type}:${n.link}` : undefined });
   });
 
   const markRead = useCallback(async (id) => {

@@ -3,6 +3,7 @@ import { Conversation, Message, User } from '../models/index.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { isValidId } from '../utils/helpers.js';
 import { socketState } from './socketState.js';
+import { registerMeetingHandlers } from './meetingSocket.js';
 
 export function initSocket(httpServer, corsOrigins) {
   const io = new Server(httpServer, {
@@ -26,6 +27,7 @@ export function initSocket(httpServer, corsOrigins) {
   io.on('connection', (socket) => {
     const uid = socket.data.userId;
     socket.join(`user:${uid}`);
+    registerMeetingHandlers(io, socket);
 
     const count = (socketState.online.get(uid) || 0) + 1;
     socketState.online.set(uid, count);

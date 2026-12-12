@@ -37,7 +37,7 @@ export default function useSessionActions({ onChanged }) {
         accept: 'Session confirmed!',
         reject: 'Proposal declined',
         cancel: 'Session cancelled',
-        start: 'Session started. Have a great session!',
+        start: 'Session started! Your private study meeting room is ready.',
         complete: data.completed ? 'Session completed! +50 points 🎉' : 'Marked complete. Waiting for your partner to confirm.',
       };
       toast.success(msg[action]);

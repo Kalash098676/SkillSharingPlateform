@@ -29,6 +29,7 @@ const Leaderboard = lazy(() => import('../pages/app/Leaderboard'));
 const Achievements = lazy(() => import('../pages/app/Achievements'));
 const Notifications = lazy(() => import('../pages/app/Notifications'));
 const Settings = lazy(() => import('../pages/app/Settings'));
+const Meeting = lazy(() => import('../pages/app/Meeting'));
 
 const AdminOverview = lazy(() => import('../pages/admin/AdminOverview'));
 const AdminUsers = lazy(() => import('../pages/admin/AdminUsers'));
@@ -41,6 +42,7 @@ const AdminAnalytics = lazy(() => import('../pages/admin/AdminAnalytics'));
 const AdminMatches = lazy(() => import('../pages/admin/AdminMatches'));
 const MatchDetail = lazy(() => import('../pages/app/MatchDetail'));
 const AdminSettings = lazy(() => import('../pages/admin/AdminSettings'));
+const AdminMeetings = lazy(() => import('../pages/admin/AdminMeetings'));
 
 const InnerFallback = () => <div className="grid min-h-[40vh] place-items-center"><LoadingSpinner label="Loading…" /></div>;
 const S = ({ children }) => <Suspense fallback={<InnerFallback />}>{children}</Suspense>;
@@ -87,6 +89,8 @@ export default function AppRoutes() {
               <Route path="/notifications" element={<S><Notifications /></S>} />
               <Route path="/settings" element={<S><Settings /></S>} />
             </Route>
+            {/* Full-screen study meeting room (no dashboard chrome) */}
+            <Route path="/meeting/:roomId" element={<Meeting />} />
           </Route>
         </Route>
 
@@ -99,6 +103,7 @@ export default function AppRoutes() {
             <Route path="matches" element={<S><AdminMatches /></S>} />
             <Route path="exchanges" element={<S><AdminExchanges /></S>} />
             <Route path="sessions" element={<S><AdminSessions /></S>} />
+            <Route path="meetings" element={<S><AdminMeetings /></S>} />
             <Route path="reports" element={<S><AdminReports /></S>} />
             <Route path="reviews" element={<S><AdminReviews /></S>} />
             <Route path="analytics" element={<S><AdminAnalytics /></S>} />

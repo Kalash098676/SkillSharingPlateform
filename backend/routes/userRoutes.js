@@ -20,6 +20,7 @@ router.use('/me', protect);
 router.get('/me/dashboard', c.getDashboard);
 router.get('/me/progress', c.getProgress);
 router.get('/me/skills', c.getMySkills);
+router.patch('/me/timezone', c.updateTimezone);
 router.put(
   '/me',
   [

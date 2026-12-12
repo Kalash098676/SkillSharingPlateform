@@ -17,7 +17,12 @@ export const NOTIFICATION_TYPES = [
   'badge', 'review', 'points', 'system',
   'match_recommended', 'match_accepted', 'match_rejected', 'match_confirmed', 'match_cancelled', 'match_status_changed',
   'session_started', 'admin_message',
+  'meeting_ready', 'meeting_joined', 'meeting_left', 'meeting_cancelled',
+  'session_auto_scheduled',
 ];
+
+// Live study meeting lifecycle: scheduled (room created) → waiting (one participant in) → live (both in) → completed / cancelled.
+export const MEETING_STATUS = ['scheduled', 'waiting', 'live', 'completed', 'cancelled'];
 
 // Status changes an admin may force, overriding the normal user workflow.
 export const ADMIN_EXCHANGE_TRANSITIONS = {

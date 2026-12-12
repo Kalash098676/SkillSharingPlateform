@@ -51,6 +51,7 @@ export default function Dashboard() {
   };
   useSocketEvent('exchange:updated', () => refresh());
   useSocketEvent('session:updated', () => refresh());
+  useSocketEvent('meeting:updated', () => refresh());
   useSocketEvent('match:updated', () => refresh());
 
   if (error) return <ErrorState message={error} onRetry={refetch} />;

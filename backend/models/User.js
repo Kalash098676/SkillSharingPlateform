@@ -24,6 +24,8 @@ const userSchema = new mongoose.Schema(
     location: { type: String, maxlength: 100, default: '' },
     interests: [{ type: String, trim: true, lowercase: true, maxlength: 40 }],
     availability: [{ type: String, enum: AVAILABILITY }],
+    // IANA timezone (e.g. Asia/Kolkata), detected from the browser. Turns availability slots into real times.
+    timezone: { type: String, maxlength: 64, default: '' },
     experienceLevel: { type: String, enum: LEVELS, default: 'beginner' },
     languages: [{ type: String, trim: true, maxlength: 40 }],
     learningPreferences: [{ type: String, enum: LEARNING_PREFERENCES }],

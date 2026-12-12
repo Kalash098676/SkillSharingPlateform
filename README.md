@@ -149,6 +149,16 @@ npm run dev                 # http://localhost:5173
 | `CLOUDINARY_CLOUD_NAME` / `_API_KEY` / `_API_SECRET` | | Enables Cloudinary avatars; otherwise files go to `backend/uploads` |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `EMAIL_FROM` | | Enables Nodemailer emails (password reset, reminders) |
 | `ADMIN_NAME` / `ADMIN_EMAIL` / `ADMIN_PASSWORD` | | Admin account created by the seed script |
+| `MEETING_BASE_URL` | | Base URL for study meeting links (default: first `CLIENT_URL`) |
+| `STUN_URLS` | | Comma-separated STUN servers (default: Google public STUN) |
+| `TURN_URLS` | Production ✅ | Comma-separated TURN/TURNS URLs. Without TURN, calls between strict NATs/firewalls/mobile networks can fail |
+| `TURN_SECRET` | | coturn `static-auth-secret`: the API issues short-lived per-user TURN credentials (recommended) |
+| `TURN_USERNAME` / `TURN_CREDENTIAL` | | Alternative fixed TURN credentials (e.g. a managed TURN provider) |
+| `TURN_TTL_SECONDS` | | Lifetime of generated TURN credentials (default `14400`) |
+| `MEETING_MAX_FILE_MB` | | Max size of files shared in a meeting (default `10`) |
+| `DEFAULT_TIMEZONE` | | IANA timezone (e.g. `Asia/Kolkata`) assumed for members whose browser timezone isn't known yet, used by auto-scheduling (default `UTC`) |
+
+TURN credentials never appear in frontend code: they are returned only to authenticated participants by `GET /api/meetings/:roomId`.
 
 Generate a secret: `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`
 
@@ -215,6 +225,49 @@ pending ─(first member accepts)→ awaiting_confirmation ─(second member acc
 ### Sessions
 
 `proposed → scheduled` (the other participant accepts) → **started** (either participant, from 15 minutes before the start until 2 hours after the end) → **completed** once *both* participants confirm. Completion is impossible before the start. Points are awarded once, at the second confirmation. Participants can add shared notes, and each can rate a completed session once.
+
+### Auto-scheduled first session
+
+As soon as two members are matched (both confirm the match, or an exchange request is accepted), their first study session is **booked automatically as Confirmed**. Admins can switch this off in Settings.
+
+- **When:** the earliest 30-minute slot at least 24 hours ahead (searching 14 days) that falls inside **both** members' weekly availability for the full 60 minutes and doesn't clash with their other sessions. Windows are evaluated in each member's own timezone: mornings 9–12, afternoons 13–17, evenings 18–21.
+- **Timezones** are detected from the browser and saved on login (`PATCH /api/users/me/timezone`). A member without one is assumed to share the partner's timezone, then `DEFAULT_TIMEZONE`. Members without availability are treated as flexible.
+- **Who teaches:** the exchange sender teaches the exchange's teaching skill. The session is titled "*skill*: first session" and flagged `autoScheduled` (shown as **Auto-booked**).
+- Both members are notified with the time in their own timezone, and either can reschedule or cancel. If there is no shared slot, both are asked to schedule manually. Booking is idempotent (one per exchange) and never blocks matching.
+- The meeting room opens when the session is started (see below).
+
+### Matching algorithms
+
+Admins choose the algorithm in **Settings → Matching algorithm**. New matches are scored with it, and each match stores the algorithm that scored it, so its breakdown stays correct.
+
+| Algorithm | Weights (mutual / coverage / proficiency / learning style / availability / interests) | Behaviour |
+|---|---|---|
+| `rule-based-v2`: Balanced (default) | 35 / 15 / 15 / 10 / 15 / 10 | Original scoring |
+| `skill-first` | 40 / 25 / 20 / 5 / 5 / 5 | Prioritises exact skill fit and teacher level |
+| `schedule-first` | 30 / 10 / 10 / 15 / 30 / 5 | Prioritises shared availability. Pairs whose known schedules never overlap are not matched. Pairs well with auto-scheduling |
+| `related-skills` | 35 / 15 / 15 / 10 / 15 / 10 | Also matches same-category skills (e.g. wants React, partner teaches JavaScript) at half credit |
+
+### Live study meetings
+
+Each study session gets one private WebRTC video room (Socket.IO signaling) once it becomes **Active**:
+
+| Session status | Meeting |
+|---|---|
+| `proposed` (Pending) | Not available |
+| `scheduled`, not started (Confirmed) | Scheduled, waiting for activation (no room yet) |
+| `scheduled` + started (Active) | Room created (192-bit random `roomId`, URL `/meeting/:roomId`), both participants notified, **Join Study Meeting** button on session cards |
+| `completed` | Room closed (`completed`), sockets ejected |
+| `cancelled` / `rejected` | Room closed (`cancelled`) or never created |
+
+- **One room per session**: unique index on `Meeting.session`, creation is idempotent, so a page refresh or concurrent start never duplicates a room. Sessions started before this feature get their room on first access.
+- **Meeting status**: `scheduled` (nobody in) → `waiting` (one participant) → `live` (both) → `completed` / `cancelled`.
+- **Access** is checked on the server for every REST call and every socket `meeting:join`: valid JWT, one of the two participants, session active, meeting open. Non-participants (including admins) get 404.
+- **In the room**: video and audio, mute and camera toggles, screen sharing, full screen, connection indicator, session timer, live chat, file sharing (PDF, images, Office, text; stored in `backend/private_uploads` and served only to participants), shared notes, session goals checklist, and a collaborative whiteboard.
+- **Privacy**: chat and whiteboard live only in server memory for the meeting. Notes, goals and files are saved but never returned by admin endpoints. Meetings are not recorded.
+- **Reliability**: perfect-negotiation WebRTC, automatic socket rejoin, ICE restart on failure, a second tab replaces the first, and peer connections and rooms are cleaned up on leave, disconnect and close. Clients report connection and permission problems to `Meeting.issues` for admins.
+- Admins (`/admin/meetings`) see status, participants, attendance (who joined, when), technical issues, and can cancel a meeting with a reason (both participants are ejected and notified).
+
+> **Production:** WebRTC needs HTTPS (or `localhost`) for camera access, and a TURN server for users behind restrictive networks. Run coturn with `use-auth-secret` + `static-auth-secret=<TURN_SECRET>`, or use a managed TURN provider.
 
 ### Admin match management (`/admin/matches`)
 
@@ -306,6 +359,14 @@ Base URL: `/api`. 🔒 = requires JWT, 🛡️ = admin only. Responses are JSON 
 | GET | `/public/stats`, `/public/featured`, `/public/testimonials` | Landing page data |
 | GET | `/public/theme` | Global theme colours set by admins |
 
+### Study meetings
+| Method | Endpoint | Description |
+|---|---|---|
+| GET 🔒 | `/meetings/session/:sessionId` | `{ availability: not_available\|awaiting_activation\|available\|completed\|cancelled, meeting }`; creates the room if the session is active |
+| GET 🔒 | `/meetings/:roomId` | Room details, other participant profile, shared notes, goals, files, ICE servers (participants only; 410 when closed) |
+| POST 🔒 | `/meetings/:roomId/files` | Multipart `file` (PDF, image, text, Office; max `MEETING_MAX_FILE_MB`) |
+| GET 🔒 | `/meetings/:roomId/files/:fileId` | Download (participants only) |
+
 ### Admin 🛡️
 | Method | Endpoint | Description |
 |---|---|---|
@@ -322,6 +383,9 @@ Base URL: `/api`. 🔒 = requires JWT, 🛡️ = admin only. Responses are JSON 
 | PATCH | `/admin/matches/:id/status` | `{ status, reason, override? }` (see Admin match management) |
 | POST | `/admin/matches/:id/notify` | `{ target: user1\|user2\|both, title, message }` |
 | GET | `/admin/sessions?status=` | Monitoring |
+| GET | `/admin/meetings?status=open\|scheduled\|waiting\|live\|completed\|cancelled&issues=1&q=&page=` | Meetings (metadata only) with per-status `counts`, `bothJoined`, `issueCount`, `turnConfigured` |
+| GET | `/admin/meetings/:id` | Attendance, timestamps and technical issues (no chat, notes or files) |
+| PATCH | `/admin/meetings/:id/cancel` | `{ reason }`: closes the room, ejects and notifies both participants |
 | GET / PATCH | `/admin/reports[/:id]` | `status, adminNote, action: none\|warning\|suspend` |
 | GET / DELETE | `/admin/reviews[/:id]` | Moderate reviews |
 | GET / PUT | `/admin/settings` | `allowRegistrations, announcement, reminderLeadMinutes, maxPendingRequests, matchExpiryDays, matchMinScore, theme{primary, secondary, accent, background, card, darkBackground, darkCard}` (hex) |
@@ -337,12 +401,17 @@ Base URL: `/api`. 🔒 = requires JWT, 🛡️ = admin only. Responses are JSON 
 | server → client | `presence:list`, `presence:update` | Online users |
 | server → client | `match:updated`, `exchange:updated`, `session:updated` | Triggers UI refresh |
 | server → client | `account:suspended` | Forces logout |
+| client → server | `meeting:join` (ack) / `meeting:leave` | `{ roomId }`: verified against DB; ack returns peers, chat, whiteboard strokes, media state |
+| both ways | `meeting:signal` | WebRTC SDP / ICE relayed to the other participant only |
+| both ways | `meeting:media-state`, `meeting:chat`, `meeting:typing`, `meeting:notes`, `meeting:goal`/`meeting:goals`, `meeting:wb` | In-room collaboration |
+| client → server | `meeting:issue` | `{ type, detail }` technical diagnostics for admins |
+| server → client | `meeting:peer-joined`, `meeting:peer-left`, `meeting:file`, `meeting:closed`, `meeting:replaced`, `meeting:updated` | Presence, files, closure, live status for session cards |
 
 ---
 
 ## Database models
 
-`User`, `Category`, `Skill`, `UserSkill` (user ↔ skill, `teach`/`learn`, proficiency), `Match` (two-sided pair record: score, breakdown, reasons, matched skills, per-member responses, status, admin override, cancellation request, embedded status history), `ExchangeRequest`, `Session`, `Conversation` (unique pair key), `Message` (`readBy`), `ExchangeStatusHistory` (append-only audit trail: previous/new status, who, role, reason, cleared completion data), `Review` (unique per reviewer and exchange), `Notification`, `Badge` (criteria metric and threshold), `UserBadge` (unique), `Report`, `PointTransaction` (unique `user + refKey` makes rewards idempotent), `Setting` (singleton).
+`User`, `Category`, `Skill`, `UserSkill` (user ↔ skill, `teach`/`learn`, proficiency), `Match` (two-sided pair record: score, breakdown, reasons, matched skills, per-member responses, status, admin override, cancellation request, embedded status history), `ExchangeRequest`, `Session`, `Conversation` (unique pair key), `Message` (`readBy`), `ExchangeStatusHistory` (append-only audit trail: previous/new status, who, role, reason, cleared completion data), `Review` (unique per reviewer and exchange), `Notification`, `Badge` (criteria metric and threshold), `UserBadge` (unique), `Report`, `PointTransaction` (unique `user + refKey` makes rewards idempotent), `Setting` (singleton), `Meeting` (one per session: unique `roomId`, `meetingUrl`, `participants`, `status`, `scheduledFor`, `liveAt`, `endedAt`, per-participant attendance, technical `issues`, and participant-only `sharedNotes`, `goals`, `files`). `Session.meeting` references the session's meeting.
 
 All models use ObjectId references, schema validation, timestamps, and indexes on hot query paths.
 

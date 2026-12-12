@@ -6,6 +6,7 @@ import { useAuth } from '../../context/AuthContext';
 
 import { motion } from 'framer-motion';
 import { staggerItem } from '../common/Stagger';
+import MeetingCard from '../meeting/MeetingCard';
 
 export default function SessionCard({ session, actions, compact = false }) {
   const { user } = useAuth();
@@ -31,6 +32,7 @@ export default function SessionCard({ session, actions, compact = false }) {
           ) : (
             <StatusBadge status={session.status} />
           )}
+          {session.autoScheduled && !compact && <span className="chip bg-sky-50 text-sky-700" title="Booked automatically at a time you are both available">Auto-booked</span>}
         </div>
         <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-navy-500">
           <span className="flex items-center gap-1"><CalendarDays size={12} />{formatDateTime(session.scheduledDate)}</span>
@@ -48,11 +50,13 @@ export default function SessionCard({ session, actions, compact = false }) {
         {!compact && session.description && <p className="mt-2 text-sm text-navy-500">{session.description}</p>}
         {!compact && session.meetingLink && ['scheduled', 'proposed'].includes(session.status) && (
           <a href={session.meetingLink} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-brand-600 hover:underline">
-            <Video size={14} /> Join meeting
+            <Video size={14} /> External meeting link
           </a>
         )}
+        {!compact && <MeetingCard session={session} userId={user?._id} />}
         {actions && <div className="mt-4 flex flex-wrap gap-2">{actions}</div>}
       </div>
+      {compact && <div className="shrink-0"><MeetingCard session={session} userId={user?._id} compact /></div>}
     </motion.div>
   );
 }

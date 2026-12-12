@@ -108,7 +108,7 @@ export async function generateMatchesFor(userId, { force = false, max = 12 } = {
     ...openExchanges.map((e) => (sameId(e.sender, userId) ? e.receiver : e.sender)),
   ];
 
-  const { me, matches } = await getRecommendations(userId, { minScore: settings.matchMinScore, limit: need * 3, excludeIds: exclude });
+  const { me, matches, algorithm } = await getRecommendations(userId, { minScore: settings.matchMinScore, limit: need * 3, excludeIds: exclude });
   if (!me || !me.teach.size) return 0;
   const picks = matches.filter((r) => r.profile.teach.size > 0).slice(0, need);
 
@@ -125,7 +125,7 @@ export async function generateMatchesFor(userId, { force = false, max = 12 } = {
         compatibilityScore: r.score,
         breakdown: r.breakdown,
         reasons: [...r.reasons, ...r.warnings.map((w) => `Note: ${w}`)],
-        algorithm: 'rule-based-v2',
+        algorithm,
         matchedSkills: { user1Teaches: r.youCanTeach.map((s) => s._id), user2Teaches: r.theyCanTeach.map((s) => s._id) },
         expiresAt,
         lastStatusUpdatedAt: now(),
@@ -339,6 +339,8 @@ async function endLinkedExchange(exchangeId, target, actor, role, reason) {
   if (!updated) return;
   await ExchangeStatusHistory.create({ exchangeId: ex._id, previousStatus: 'accepted', newStatus: 'cancelled', changedBy: idOf(actor), changedByRole: 'user', reason: reason.slice(0, 500) });
   await Session.updateMany({ exchangeRequest: ex._id, status: { $in: ['proposed', 'scheduled'] } }, { status: 'cancelled', cancelledBy: idOf(actor) });
+  const { closeMeetingsForExchange } = await import('./meetingService.js');
+  await closeMeetingsForExchange(ex._id, reason);
   [ex.sender, ex.receiver].forEach((u) => emitToUser(u, 'exchange:updated', { id: ex._id, status: 'cancelled' }));
 }
 
@@ -380,6 +382,9 @@ async function onConfirmed(matchId, actor, role) {
   await Conversation.openForPair(pairKey, [idOf(m.user1), idOf(m.user2)], ex._id);
   await Match.updateOne({ _id: m._id, exchangeRequest: { $exists: false } }, { exchangeRequest: ex._id });
   [m.user1, m.user2].forEach((u) => emitToUser(u, 'exchange:updated', { id: ex._id, status: 'accepted' }));
+  // Matched: book the first study session at a time both are free.
+  const { autoScheduleFirstSession } = await import('./autoScheduleService.js');
+  await autoScheduleFirstSession(ex._id, actor);
 }
 
 /** Sending an exchange request counts as accepting an open match with that member. */
@@ -426,7 +431,7 @@ export async function onExchangeAccepted(ex, actor, { viaAdmin = false, reason =
   try {
     const doc = await Match.create({
       user1: idOf(ex.sender), user2: idOf(ex.receiver), pairKey, openPairKey: pairKey,
-      compatibilityScore: score?.score ?? 0, breakdown: score?.breakdown || {}, reasons: score?.reasons || [],
+      compatibilityScore: score?.score ?? 0, breakdown: score?.breakdown || {}, reasons: score?.reasons || [], algorithm: score?.algorithm,
       matchedSkills: { user1Teaches: (score?.youCanTeach || []).map((s) => s._id), user2Teaches: (score?.theyCanTeach || []).map((s) => s._id) },
       user1Response: { status: 'accepted', respondedAt: ex.createdAt, reason: 'Sent an exchange request' },
       user2Response: viaAdmin ? { status: 'pending' } : { status: 'accepted', respondedAt: at, reason: 'Accepted the exchange request' },

@@ -9,6 +9,8 @@ const STYLES = {
   accepted: 'bg-brand-50 text-brand-700 ring-brand-200',
   scheduled: 'bg-brand-50 text-brand-700 ring-brand-200',
   active: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+  live: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+  waiting: 'bg-amber-50 text-amber-700 ring-amber-200',
   completed: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
   resolved: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
   rejected: 'bg-rose-50 text-rose-700 ring-rose-200',
