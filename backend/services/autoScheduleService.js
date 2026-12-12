@@ -151,6 +151,14 @@ export async function autoScheduleFirstSession(exchangeOrId, actor) {
       autoScheduled: true,
     });
 
+    // Confirmed on creation: create its meeting now (status "scheduled", joinable once the session starts).
+    try {
+      const { ensureMeetingForSession } = await import('./meetingService.js');
+      await ensureMeetingForSession(session);
+    } catch (err) {
+      console.error(`Could not create the meeting of session ${session._id}:`, err.message); // backfill retries later
+    }
+
     const { onSessionScheduled } = await import('./matchService.js');
     await onSessionScheduled(session);
 

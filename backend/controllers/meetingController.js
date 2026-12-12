@@ -38,7 +38,7 @@ async function loadMeetingForParticipant(roomId, user) {
   return meeting;
 }
 
-// GET /api/meetings/session/:sessionId — the meeting for one of my sessions (creates it if the session is active)
+// GET /api/meetings/session/:sessionId — the meeting for one of my sessions (creates it once the session is confirmed)
 export const getMeetingForSession = asyncHandler(async (req, res) => {
   const { sessionId } = req.params;
   if (!isValidId(sessionId)) throw ApiError.notFound('Session not found');
@@ -54,7 +54,10 @@ export const getMeeting = asyncHandler(async (req, res) => {
   const session = await Session.findById(meeting.session).populate('skill', 'name').populate('teacher learner', PARTICIPANT_FIELDS);
   const error = accessError(meeting, session, req.user._id);
   if (error) {
-    return res.status(410).json({ success: false, message: error, availability: meetingAvailability(session || { status: 'cancelled' }, meeting), sessionId: session?._id });
+    const availability = meetingAvailability(session || { status: 'cancelled' }, meeting);
+    // 410 = closed for good (the page shows "This meeting is closed"); 409 = not open yet (shows the reason + Retry).
+    const notOpenYet = ['awaiting_activation', 'not_available'].includes(availability) && session && ['scheduled', 'proposed'].includes(session.status);
+    return res.status(notOpenYet ? 409 : 410).json({ success: false, message: error, availability, sessionId: session?._id });
   }
   await meeting.populate('files.uploadedBy goals.addedBy', 'name');
   const room = peekRoom(meeting.roomId);

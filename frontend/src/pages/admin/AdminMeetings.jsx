@@ -242,7 +242,7 @@ export default function AdminMeetings() {
       </div>
       {error ? <ErrorState message={error} onRetry={refetch} /> : (
         <div className={cn('card overflow-hidden')}>
-          <DataTable columns={columns} rows={data?.items} loading={loading} emptyIcon={Video} emptyTitle="No meetings" emptyDescription={q ? 'No meetings match your search.' : 'Meetings are created when a confirmed study session starts.'} />
+          <DataTable columns={columns} rows={data?.items} loading={loading} emptyIcon={Video} emptyTitle="No meetings" emptyDescription={q ? 'No meetings match your search.' : 'Meetings are created when a study session is confirmed.'} />
         </div>
       )}
       <Pagination pagination={data?.pagination} onChange={setPage} />

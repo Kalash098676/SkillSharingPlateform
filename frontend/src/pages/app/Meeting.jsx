@@ -10,6 +10,9 @@ import MeetingWaitingRoom from '../../components/meeting/MeetingWaitingRoom';
 import MeetingRoom from '../../components/meeting/MeetingRoom';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 
+// Meeting statuses in which the room can be entered (pushed to participants when the session starts).
+const OPEN = ['scheduled', 'waiting', 'live'];
+
 function StatusScreen({ icon: Icon, tone = 'brand', title, message, children }) {
   const tones = { brand: 'bg-brand-50 text-brand-600', emerald: 'bg-emerald-50 text-emerald-600', rose: 'bg-rose-50 text-rose-600', navy: 'bg-navy-50 text-navy-500' };
   return (
@@ -67,6 +70,11 @@ export default function Meeting() {
   // Lobby presence + closure while not in the room.
   useSocketEvent('meeting:updated', ({ roomId: rid, status }) => {
     if (rid !== roomId || phase === 'room') return;
+    // Opened before the session started (409 "not open yet"): load the room as soon as it opens.
+    if (loadError?.status === 409 && OPEN.includes(status)) {
+      load();
+      return;
+    }
     if (status === 'completed' || status === 'cancelled') {
       setEndInfo({ status });
       setPhase('closed');

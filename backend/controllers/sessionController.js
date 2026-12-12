@@ -6,7 +6,9 @@ import { notify } from '../services/notificationService.js';
 import { awardPoints, recordActivity, evaluateBadges, POINTS } from '../services/gamificationService.js';
 import { emitToUser } from '../services/socketState.js';
 import { onSessionScheduled, onSessionStarted } from '../services/matchService.js';
-import { ensureMeetingForSession, closeMeeting, meetingPath, isSessionActive } from '../services/meetingService.js';
+import {
+  ensureMeetingForSession, announceMeetingReady, syncMeetingSchedule, closeMeeting, meetingPath, isSessionActive, OPEN_MEETING_STATUS,
+} from '../services/meetingService.js';
 
 const populateSession = (q) =>
   q.populate([
@@ -138,6 +140,13 @@ export const acceptSession = asyncHandler(async (req, res) => {
   if (s.scheduledDate < new Date()) throw ApiError.badRequest('This proposed time has already passed. Please reschedule.');
   await assertNoOverlap([s.teacher, s.learner], s.scheduledDate, s.duration, s._id);
   const accepted = await transition(s, { status: 'proposed', proposedBy: s.proposedBy, scheduledDate: s.scheduledDate }, { status: 'scheduled' });
+  // Confirmed: create its meeting now (status "scheduled", not joinable until the session starts).
+  try {
+    const { meeting } = await ensureMeetingForSession(accepted);
+    if (meeting) accepted.meeting = meeting._id;
+  } catch (err) {
+    console.error(`Could not create the meeting of session ${accepted._id}:`, err.message); // backfill retries later
+  }
   await onSessionScheduled(accepted);
   await populateSession(accepted);
   await notify(accepted.proposedBy._id, {
@@ -156,6 +165,8 @@ export const rejectSession = asyncHandler(async (req, res) => {
   if (s.status !== 'proposed') throw ApiError.badRequest(`This session is ${s.status}`);
   if (sameId(s.proposedBy, req.user._id)) throw ApiError.badRequest('Use cancel to withdraw your own proposal');
   const rejected = await transition(s, { status: 'proposed', proposedBy: s.proposedBy }, { status: 'rejected' });
+  // A rescheduled session keeps its meeting while the new time awaits confirmation; declining it closes the meeting.
+  if (rejected.meeting) await closeMeeting(rejected.meeting, 'cancelled', { reason: 'New session time declined', by: req.user._id });
   await notify(rejected.proposedBy, {
     type: 'session_updated',
     title: `${req.user.name} declined a proposed session`,
@@ -180,6 +191,8 @@ export const rescheduleSession = asyncHandler(async (req, res) => {
     // The other side must confirm the new time. endDate is normally derived in a validate hook, which updates skip.
     { scheduledDate: start, duration, endDate: new Date(start.getTime() + duration * 60000), status: 'proposed', proposedBy: req.user._id, reminderSent: false }
   );
+  // The meeting stays (scheduled) but can't be joined while the new time awaits confirmation ("proposed").
+  if (moved.meeting) await syncMeetingSchedule(moved._id, moved.scheduledDate);
   await populateSession(moved);
   await notify(otherOf(moved, req.user._id)._id, {
     type: 'session_updated',
@@ -244,16 +257,22 @@ export const startSession = asyncHandler(async (req, res) => {
     if (!isSessionActive(current)) throw ApiError.conflict('This session was just updated. Refresh and try again.');
     return respondAlreadyStarted(res, current);
   }
-  // The session is now Active: create its private study room (idempotent) and notify both participants.
+  // The session is now Active. Its meeting normally exists since confirmation; create it if not (idempotent).
+  const undoStart = () => Session.updateOne({ _id: started._id }, { $unset: { startedAt: 1, startedBy: 1 } });
   let meeting;
   try {
-    ({ meeting } = await ensureMeetingForSession(started));
+    ({ meeting } = await ensureMeetingForSession(started, { announceReady: false }));
   } catch (err) {
-    // A started session without a room can't be held: undo the start so either participant can retry.
-    await Session.updateOne({ _id: started._id, meeting: null }, { $unset: { startedAt: 1, startedBy: 1 } });
+    await undoStart(); // a started session without a room can't be held: let either participant retry
     throw err;
   }
+  if (!OPEN_MEETING_STATUS.includes(meeting.status)) {
+    // An admin cancelled this session's meeting before it started: the room can't open.
+    await undoStart();
+    throw ApiError.badRequest(`The study meeting for this session was ${meeting.status}${meeting.closedReason ? ` (${meeting.closedReason})` : ''}. Reschedule or cancel the session.`);
+  }
   started.meeting = meeting._id;
+  await announceMeetingReady(started, meeting); // exactly once: only the request that won the atomic start gets here
   await onSessionStarted(started, req.user);
   await populateSession(started);
   await notify(otherOf(started, req.user._id)._id, {

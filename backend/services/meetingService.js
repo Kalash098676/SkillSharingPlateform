@@ -102,17 +102,38 @@ export const turnConfigured = () => config.meeting.turnUrls.length > 0 && Boolea
 // Creation
 // ---------------------------------------------------------------------------
 
+/** Tell both participants their room is open (once per session: called when the session starts). */
+export async function announceMeetingReady(session, meeting) {
+  const teacher = session.teacher?._id ?? session.teacher;
+  const learner = session.learner?._id ?? session.learner;
+  for (const uid of [teacher, learner]) {
+    await notify(uid, {
+      type: 'meeting_ready',
+      title: 'Your study meeting room is ready 🎥',
+      message: `“${session.title}” is live. Join the meeting to study together.`,
+      link: meetingPath(meeting.roomId),
+    });
+    emitToUser(uid, 'meeting:updated', { sessionId: session._id, roomId: meeting.roomId, status: meeting.status });
+  }
+}
+
 /**
- * Return the session's meeting, creating it if the session is active and has none.
- * Idempotent and race-safe: concurrent callers converge on the single document the unique index allows.
+ * Return the session's meeting, creating it once the session is confirmed (status "scheduled", started or not).
+ * Creation does not open the room: who may enter is decided by meetingAvailability()/accessError(), which
+ * require the session to be started. Idempotent and race-safe: concurrent callers converge on the single
+ * document the unique index allows.
+ *
+ * Participants are told the room is ready only when it is joinable: on creation for an already-started
+ * session (backfill / lazy repair), otherwise by startSession via announceMeetingReady().
+ * Pass { announceReady: false } when the caller announces itself.
  */
-export async function ensureMeetingForSession(session) {
+export async function ensureMeetingForSession(session, { announceReady = true } = {}) {
   const existing = await Meeting.findOne({ session: session._id });
   if (existing) {
     if (!session.meeting) await Session.updateOne({ _id: session._id }, { meeting: existing._id });
     return { meeting: existing, created: false };
   }
-  if (!isSessionActive(session)) return { meeting: null, created: false };
+  if (session.status !== 'scheduled') return { meeting: null, created: false };
 
   const teacher = session.teacher?._id ?? session.teacher;
   const learner = session.learner?._id ?? session.learner;
@@ -136,28 +157,31 @@ export async function ensureMeetingForSession(session) {
   }
   await Session.updateOne({ _id: session._id }, { meeting: meeting._id });
   announceToAdmins(meeting);
-
-  for (const uid of [teacher, learner]) {
-    await notify(uid, {
-      type: 'meeting_ready',
-      title: 'Your study meeting room is ready 🎥',
-      message: `“${session.title}” is live. Join the meeting to study together.`,
-      link: meetingPath(meeting.roomId),
-    });
-    emitToUser(uid, 'meeting:updated', { sessionId: session._id, roomId: meeting.roomId, status: meeting.status });
-  }
+  if (announceReady && isSessionActive(session)) await announceMeetingReady(session, meeting);
   return { meeting, created: true };
 }
 
+/** Keep the meeting's time in step with its session after a reschedule. */
+export async function syncMeetingSchedule(sessionId, scheduledFor) {
+  const meeting = await Meeting.findOneAndUpdate(
+    { session: sessionId, status: { $in: OPEN_MEETING_STATUS } },
+    { $set: { scheduledFor } },
+    { returnDocument: 'after', projection: { _id: 1, session: 1, status: 1, scheduledFor: 1 } }
+  );
+  if (meeting) announceToAdmins(meeting);
+  return meeting;
+}
+
 /**
- * Create the missing room of every active session (started, not completed) that has none: sessions started
- * by an older deployment without meetings, or whose room creation failed. Safe to call repeatedly.
+ * Create the missing meeting of every confirmed session (status "scheduled", started or not) that has none:
+ * sessions confirmed before meetings were created at confirmation, by an older deployment, or whose creation
+ * failed. Safe to call repeatedly.
  */
 let lastBackfillAt = 0;
 export async function ensureMeetingsForActiveSessions({ minIntervalMs = 0 } = {}) {
   if (Date.now() - lastBackfillAt < minIntervalMs) return 0;
   lastBackfillAt = Date.now();
-  const sessions = await Session.find({ status: 'scheduled', startedAt: { $exists: true }, meeting: null })
+  const sessions = await Session.find({ status: 'scheduled', meeting: null })
     .select('teacher learner title scheduledDate status startedAt meeting')
     .limit(200);
   let created = 0;
@@ -264,7 +288,8 @@ export function accessError(meeting, session, userId) {
   if (meeting.status === 'cancelled') return 'This study meeting was cancelled.';
   if (!session) return 'Meeting not found';
   if (session.status === 'completed') return 'This study session is completed.';
+  if (session.status === 'proposed') return 'The new time for this session must be confirmed before the room can open.';
   if (session.status !== 'scheduled') return `This study session is ${session.status}.`;
-  if (!session.startedAt) return 'This session has not started yet.';
+  if (!session.startedAt) return 'This session has not started yet. The room opens when one of you starts it.';
   return null;
 }

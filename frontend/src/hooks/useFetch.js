@@ -28,5 +28,12 @@ export default function useFetch(urlOrFn, deps = [], { skip = false } = {}) {
     run();
   }, [run]);
 
-  return { data, setData, loading, error, refetch: run, refresh: () => run(true) };
+  // refetch/refresh always load the CURRENT url. Callers often keep them in timers or socket handlers; a stale
+  // copy would fetch the previous url (e.g. the tab the user just left) and, being the newest request, win.
+  const runRef = useRef(run);
+  runRef.current = run;
+  const refetch = useCallback((silent) => runRef.current(silent), []);
+  const refresh = useCallback(() => runRef.current(true), []);
+
+  return { data, setData, loading, error, refetch, refresh };
 }
